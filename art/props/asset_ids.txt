@@ -1,0 +1,14 @@
+# Roblox Model asset ids for the Blender props (uploaded 2026-12-17, owner user 9569197820)
+Crowbar 83287690677509
+ElevatorMaw 104835518253668
+BrokenChair 120352840352643
+RubblePile 81509277564789
+HangingCeilingPanel 121345763170372
+BrokenReceptionDesk 85384578582769
+HospitalBedRusty 121323993915379
+LockerBankDented 113172917066761
+CollapsedCubicle 107342826716275
+SmashedVendingMachine 123695632287852
+DeadPlant 85429784957366
+TornSofa 131634908318169
+BrokenLightFixture 113834089268093

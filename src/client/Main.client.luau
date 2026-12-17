@@ -1,0 +1,614 @@
+-- Broken Elevator: client. HUD, notifications, jumpscare, keypad, shaft warning,
+-- per-zone lighting/ambience and flickering lights.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
+local CollectionService = game:GetService("CollectionService")
+local SoundService = game:GetService("SoundService")
+local UserInputService = game:GetService("UserInputService")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Audio = require(ReplicatedStorage.Shared:WaitForChild("Audio"))
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+
+local player = Players.LocalPlayer
+local C = Color3.fromRGB
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "BrokenElevatorHud"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 5
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local function make(class, props, parent)
+	local i = Instance.new(class)
+	for k, v in props do
+		i[k] = v
+	end
+	i.Parent = parent
+	return i
+end
+
+local function corner(parent, r)
+	make("UICorner", { CornerRadius = UDim.new(0, r or 10) }, parent)
+end
+
+local function text(parent, props)
+	local base = {
+		BackgroundTransparency = 1,
+		TextColor3 = Color3.new(1, 1, 1),
+		Font = Enum.Font.GothamBold,
+		TextScaled = true,
+		TextWrapped = true,
+		RichText = true,
+	}
+	for k, v in props do
+		base[k] = v
+	end
+	return make("TextLabel", base, parent)
+end
+
+---------------------------------------------------------------- HUD panel
+
+local hud = make("Frame", {
+	Name = "Hud",
+	Position = UDim2.new(0, 14, 0, 64),
+	Size = UDim2.new(0, 380, 0, 196),
+	BackgroundColor3 = C(12, 10, 10),
+	BackgroundTransparency = 0.25,
+	Visible = false,
+}, gui)
+corner(hud, 12)
+make("UIStroke", { Color = C(120, 30, 30), Thickness = 2 }, hud)
+make("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 8) }, hud)
+local hudTitle = text(hud, { Size = UDim2.new(1, 0, 0, 22), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C(255, 90, 80), Font = Enum.Font.GothamBlack })
+local hudFloor = text(hud, { Position = UDim2.new(0, 0, 0, 24), Size = UDim2.new(1, 0, 0, 28), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBlack })
+local hudObjective = text(hud, { Position = UDim2.new(0, 0, 0, 54), Size = UDim2.new(1, 0, 0, 44), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextScaled = false, TextSize = 17, Font = Enum.Font.GothamMedium })
+local hudHint = text(hud, { Position = UDim2.new(0, 0, 0, 100), Size = UDim2.new(1, 0, 0, 18), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C(255, 200, 90), TextScaled = false, TextSize = 14, Font = Enum.Font.GothamMedium })
+local hudItems = text(hud, { Position = UDim2.new(0, 0, 0, 122), Size = UDim2.new(1, 0, 0, 20), TextXAlignment = Enum.TextXAlignment.Left, TextScaled = false, TextSize = 15, TextColor3 = C(200, 230, 255) })
+local hudTeam = text(hud, { Position = UDim2.new(0, 0, 0, 146), Size = UDim2.new(1, 0, 0, 40), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextScaled = false, TextSize = 13, TextColor3 = C(190, 190, 190), Font = Enum.Font.Gotham })
+
+Remotes.Hud.OnClientEvent:Connect(function(data)
+	if not data then
+		hud.Visible = false
+		return
+	end
+	hud.Visible = true
+	hudTitle.Text = string.format("%s  %s%s", data.building:upper(), string.rep("★", data.stars), string.rep("☆", 5 - data.stars))
+	hudFloor.Text = string.format("FLOOR %d / %d", data.floor, data.floors)
+	hudObjective.Text = data.objective or ""
+	hudHint.Text = data.callHint or ""
+	local items = {}
+	if data.crowbar ~= nil then
+		table.insert(items, data.crowbar and "<font color='#7dff8a'>Crowbar ✔</font>" or "Crowbar ✖")
+	end
+	if data.key ~= nil then
+		table.insert(items, data.key and "<font color='#ffd24a'>Key ✔</font>" or "Key ✖")
+	end
+	if data.fuses then
+		table.insert(items, "Fuses " .. data.fuses)
+	end
+	if data.code then
+		table.insert(items, "Code  " .. data.code)
+	end
+	hudItems.Text = table.concat(items, "   |   ")
+	local team = {}
+	for _, m in data.team or {} do
+		table.insert(team, m.name .. ": " .. m.status)
+	end
+	hudTeam.Text = table.concat(team, "    ")
+end)
+
+---------------------------------------------------------------- notifications
+
+local toasts = make("Frame", {
+	Name = "Toasts",
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 70),
+	Size = UDim2.new(0.5, 0, 0.4, 0),
+	BackgroundTransparency = 1,
+}, gui)
+make("UIListLayout", { Padding = UDim.new(0, 6), HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }, toasts)
+local toastOrder = 0
+
+local function toast(msg, color)
+	toastOrder += 1
+	local f = make("Frame", {
+		Size = UDim2.new(1, 0, 0, 40),
+		BackgroundColor3 = C(14, 12, 12),
+		BackgroundTransparency = 0.2,
+		LayoutOrder = toastOrder,
+	}, toasts)
+	corner(f, 8)
+	make("UIStroke", { Color = color or C(255, 255, 255), Thickness = 1.5, Transparency = 0.3 }, f)
+	local t = text(f, {
+		Size = UDim2.new(1, -16, 1, -8),
+		Position = UDim2.new(0, 8, 0, 4),
+		Text = msg,
+		TextColor3 = color or Color3.new(1, 1, 1),
+		Font = Enum.Font.GothamBold,
+	})
+	task.delay(4.5, function()
+		TweenService:Create(f, TweenInfo.new(0.5), { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(t, TweenInfo.new(0.5), { TextTransparency = 1 }):Play()
+		task.wait(0.6)
+		f:Destroy()
+	end)
+	local kids = {}
+	for _, c in toasts:GetChildren() do
+		if c:IsA("Frame") then
+			table.insert(kids, c)
+		end
+	end
+	if #kids > 4 then
+		kids[1]:Destroy()
+	end
+end
+Remotes.Notify.OnClientEvent:Connect(toast)
+
+---------------------------------------------------------------- fade
+
+local fade = make("Frame", {
+	Name = "Fade",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = Color3.new(0, 0, 0),
+	BackgroundTransparency = 1,
+	ZIndex = 50,
+}, gui)
+local fadeText = text(fade, {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromScale(0.6, 0.08),
+	TextTransparency = 1,
+	ZIndex = 51,
+	Font = Enum.Font.GothamBlack,
+	TextColor3 = C(230, 220, 210),
+})
+
+local function setFade(on, msg)
+	fadeText.Text = msg or ""
+	TweenService:Create(fade, TweenInfo.new(on and 0.4 or 0.8), { BackgroundTransparency = on and 0 or 1 }):Play()
+	TweenService:Create(fadeText, TweenInfo.new(on and 0.4 or 0.8), { TextTransparency = on and 0 or 1 }):Play()
+end
+Remotes.Fade.OnClientEvent:Connect(setFade)
+
+---------------------------------------------------------------- jumpscare
+
+local scare = make("Frame", {
+	Name = "Jumpscare",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = C(20, 0, 0),
+	Visible = false,
+	ZIndex = 60,
+}, gui)
+local face = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.55),
+	Size = UDim2.fromScale(0.9, 1.1),
+	BackgroundColor3 = C(110, 14, 22),
+	ZIndex = 61,
+}, scare)
+make("UIAspectRatioConstraint", { AspectRatio = 1 }, face)
+corner(face, 1000)
+local function eye(x)
+	local e = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(x, 0.3),
+		Size = UDim2.fromScale(0.2, 0.2),
+		BackgroundColor3 = C(255, 214, 40),
+		ZIndex = 62,
+	}, face)
+	corner(e, 1000)
+	make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.18, 0.85),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		ZIndex = 63,
+	}, e)
+end
+eye(0.3)
+eye(0.7)
+local mouth = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.68),
+	Size = UDim2.fromScale(0.78, 0.4),
+	BackgroundColor3 = C(10, 0, 0),
+	ZIndex = 62,
+	ClipsDescendants = true,
+}, face)
+corner(mouth, 40)
+for i = 0, 8 do
+	for _, top in { true, false } do
+		local t = make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.06 + i * 0.11, top and 0 or 1),
+			Size = UDim2.fromScale(0.12, 0.32),
+			Rotation = 45,
+			BackgroundColor3 = C(232, 222, 182),
+			ZIndex = 63,
+		}, mouth)
+		make("UIAspectRatioConstraint", { AspectRatio = 1 }, t)
+	end
+end
+local eatenText = text(scare, {
+	AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.fromScale(0.5, 0.95),
+	Size = UDim2.fromScale(0.6, 0.08),
+	Text = "YOU GOT EATEN!",
+	TextColor3 = C(255, 60, 60),
+	Font = Enum.Font.Creepster,
+	ZIndex = 70,
+	Visible = false,
+})
+
+local scaring = false
+Remotes.Jumpscare.OnClientEvent:Connect(function(cause)
+	if scaring then
+		return
+	end
+	scaring = true
+	Audio.oneShot2D(SoundService, Config.Sounds.ScaryRoar, 3, 6)
+	scare.Visible = true
+	scare.BackgroundTransparency = 0
+	face.Visible = true
+	eatenText.Visible = false
+	face.Size = UDim2.fromScale(0.25, 0.3)
+	TweenService:Create(face, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.fromScale(1.5, 1.8) }):Play()
+	local t0 = os.clock()
+	while os.clock() - t0 < 1.3 do
+		face.Position = UDim2.new(0.5, math.random(-30, 30), 0.55, math.random(-30, 30))
+		task.wait(0.03)
+	end
+	face.Visible = false
+	scare.BackgroundColor3 = Color3.new(0, 0, 0)
+	eatenText.Visible = true
+	-- stays black until the next character spawns (or a few seconds pass)
+	local t1 = os.clock()
+	local spawned = false
+	local conn = player.CharacterAdded:Connect(function()
+		spawned = true
+	end)
+	while not spawned and os.clock() - t1 < Config.RespawnTime + 3 do
+		task.wait(0.1)
+	end
+	conn:Disconnect()
+	task.wait(0.4)
+	TweenService:Create(scare, TweenInfo.new(0.8), { BackgroundTransparency = 1 }):Play()
+	task.wait(0.8)
+	scare.Visible = false
+	scare.BackgroundColor3 = C(20, 0, 0)
+	eatenText.Visible = false
+	scaring = false
+end)
+
+---------------------------------------------------------------- shaft warning
+
+local warnFrame = make("Frame", {
+	Name = "ShaftWarning",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = C(255, 0, 0),
+	BackgroundTransparency = 1,
+	ZIndex = 20,
+	Visible = false,
+}, gui)
+make("UIGradient", {
+	Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.2),
+		NumberSequenceKeypoint.new(0.25, 1),
+		NumberSequenceKeypoint.new(0.75, 1),
+		NumberSequenceKeypoint.new(1, 0.2),
+	}),
+}, warnFrame)
+local warnText = text(gui, {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.3),
+	Size = UDim2.fromScale(0.7, 0.09),
+	Text = "",
+	TextColor3 = C(255, 70, 60),
+	TextStrokeTransparency = 0,
+	Font = Enum.Font.GothamBlack,
+	ZIndex = 21,
+	Visible = false,
+})
+
+Remotes.ShaftWarning.OnClientEvent:Connect(function(seconds)
+	warnFrame.Visible = true
+	warnText.Visible = true
+	local t0 = os.clock()
+	while os.clock() - t0 < seconds do
+		local left = math.ceil(seconds - (os.clock() - t0))
+		warnText.Text = "SOMETHING IS COMING! GET IN A VENT! " .. left
+		warnFrame.BackgroundTransparency = 0.55 + 0.35 * math.abs(math.sin((os.clock() - t0) * 6))
+		task.wait(0.05)
+	end
+	warnFrame.Visible = false
+	warnText.Visible = false
+end)
+
+---------------------------------------------------------------- keypad
+
+local keypad = make("Frame", {
+	Name = "Keypad",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(300, 430),
+	BackgroundColor3 = C(28, 30, 34),
+	Visible = false,
+	ZIndex = 30,
+}, gui)
+corner(keypad, 14)
+make("UIStroke", { Color = C(90, 255, 120), Thickness = 2 }, keypad)
+local display = text(keypad, {
+	Position = UDim2.new(0, 20, 0, 20),
+	Size = UDim2.new(1, -40, 0, 60),
+	BackgroundTransparency = 0,
+	BackgroundColor3 = C(8, 20, 10),
+	TextColor3 = C(90, 255, 120),
+	Font = Enum.Font.Arcade,
+	ZIndex = 31,
+})
+corner(display, 8)
+local entry, needed, keypadFloor = "", 4, 0
+local function refreshDisplay(msg)
+	if msg then
+		display.Text = msg
+		return
+	end
+	local s = {}
+	for i = 1, needed do
+		table.insert(s, entry:sub(i, i) ~= "" and entry:sub(i, i) or "_")
+	end
+	display.Text = table.concat(s, " ")
+end
+local function closeKeypad()
+	keypad.Visible = false
+end
+local busy = false
+local function submit()
+	if busy or #entry < needed then
+		return
+	end
+	busy = true
+	local ok = Remotes.SubmitCode:InvokeServer(keypadFloor, entry)
+	if ok then
+		refreshDisplay("OPEN")
+		task.wait(0.6)
+		closeKeypad()
+	else
+		refreshDisplay("WRONG")
+		task.wait(0.7)
+		entry = ""
+		refreshDisplay()
+	end
+	busy = false
+end
+local keys = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "CLR", "0", "OK" }
+for i, k in keys do
+	local col = (i - 1) % 3
+	local row = math.floor((i - 1) / 3)
+	local b = make("TextButton", {
+		Position = UDim2.new(0, 20 + col * 90, 0, 100 + row * 75),
+		Size = UDim2.fromOffset(80, 65),
+		BackgroundColor3 = k == "OK" and C(40, 120, 60) or (k == "CLR" and C(120, 50, 40) or C(55, 58, 64)),
+		Text = k,
+		TextColor3 = Color3.new(1, 1, 1),
+		Font = Enum.Font.GothamBlack,
+		TextScaled = true,
+		ZIndex = 31,
+	}, keypad)
+	corner(b, 8)
+	b.Activated:Connect(function()
+		if busy then
+			return
+		end
+		if k == "CLR" then
+			entry = ""
+		elseif k == "OK" then
+			task.spawn(submit)
+			return
+		elseif #entry < needed then
+			entry ..= k
+		end
+		refreshDisplay()
+	end)
+end
+local closeButton = make("TextButton", {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -6, 0, -36),
+	Size = UDim2.fromOffset(30, 30),
+	BackgroundColor3 = C(120, 40, 40),
+	Text = "X",
+	TextColor3 = Color3.new(1, 1, 1),
+	Font = Enum.Font.GothamBlack,
+	TextScaled = true,
+	ZIndex = 31,
+}, keypad)
+corner(closeButton, 6)
+closeButton.Activated:Connect(closeKeypad)
+
+Remotes.OpenKeypad.OnClientEvent:Connect(function(floorIndex, digits)
+	keypadFloor = floorIndex
+	needed = digits
+	entry = ""
+	refreshDisplay()
+	keypad.Visible = true
+end)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if not keypad.Visible or processed then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.Escape then
+		closeKeypad()
+	elseif input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.KeypadEnter then
+		task.spawn(submit)
+	elseif input.KeyCode == Enum.KeyCode.Backspace then
+		entry = entry:sub(1, -2)
+		refreshDisplay()
+	else
+		local name = input.KeyCode.Name
+		local digit = name:match("^Keypad(%d)$")
+		if not digit then
+			local words = { Zero = "0", One = "1", Two = "2", Three = "3", Four = "4", Five = "5", Six = "6", Seven = "7", Eight = "8", Nine = "9" }
+			digit = words[name]
+		end
+		if digit and #entry < needed and not busy then
+			entry ..= digit
+			refreshDisplay()
+		end
+	end
+end)
+
+---------------------------------------------------------------- escaped / run end
+
+local banner = text(gui, {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.4),
+	Size = UDim2.fromScale(0.7, 0.14),
+	Text = "",
+	TextColor3 = C(120, 255, 140),
+	TextStrokeTransparency = 0,
+	Font = Enum.Font.GothamBlack,
+	Visible = false,
+	ZIndex = 40,
+})
+
+Remotes.Escaped.OnClientEvent:Connect(function()
+	banner.Text = "YOU ESCAPED!"
+	banner.Visible = true
+	Audio.oneShot2D(SoundService, Config.Sounds.Ding, 2, 4)
+	task.delay(5, function()
+		banner.Visible = false
+	end)
+end)
+
+local results = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(460, 300),
+	BackgroundColor3 = C(14, 12, 12),
+	BackgroundTransparency = 0.1,
+	Visible = false,
+	ZIndex = 45,
+}, gui)
+corner(results, 14)
+make("UIStroke", { Color = C(255, 80, 70), Thickness = 2 }, results)
+local resultsText = text(results, {
+	Position = UDim2.new(0, 20, 0, 16),
+	Size = UDim2.new(1, -40, 1, -32),
+	TextScaled = false,
+	TextSize = 20,
+	TextYAlignment = Enum.TextYAlignment.Top,
+	ZIndex = 46,
+})
+
+Remotes.RunEnd.OnClientEvent:Connect(function(data)
+	local esc = #data.escaped > 0 and table.concat(data.escaped, ", ") or "nobody"
+	local eaten = #data.eaten > 0 and table.concat(data.eaten, ", ") or "nobody"
+	resultsText.Text = string.format(
+		"<font size='30'><b>%s</b></font>\n\n<font color='#7dff8a'>ESCAPED:</font> %s\n\n<font color='#ff6a5a'>EATEN:</font> %s\n\n<font color='#aaaaaa'>Back to the lobby in a moment...</font>",
+		data.building:upper(),
+		esc,
+		eaten
+	)
+	results.Visible = true
+	task.delay(6.5, function()
+		results.Visible = false
+	end)
+end)
+
+---------------------------------------------------------------- zones: lighting and ambience
+
+local ambience
+local function setAmbience(asset, volume)
+	if ambience then
+		ambience:Destroy()
+		ambience = nil
+	end
+	if asset then
+		ambience = Audio.make2D(SoundService, asset, volume, true)
+		ambience:Play()
+	end
+end
+
+local function applyZone(zone)
+	local building = zone and zone.zone == "building"
+	local info = TweenInfo.new(1)
+	if building then
+		TweenService:Create(Lighting, info, {
+			Ambient = zone.ambient,
+			OutdoorAmbient = zone.ambient,
+			FogColor = zone.fog,
+			FogStart = 8,
+			FogEnd = 150,
+		}):Play()
+		setAmbience(Config.Sounds.BuildingHum, 0.3)
+	else
+		TweenService:Create(Lighting, info, {
+			Ambient = C(60, 52, 52),
+			OutdoorAmbient = C(30, 30, 36),
+			FogColor = C(20, 16, 16),
+			FogStart = 30,
+			FogEnd = 320,
+		}):Play()
+		setAmbience(Config.Sounds.LobbyMusic, 0.35)
+		keypad.Visible = false
+	end
+end
+Remotes.Zone.OnClientEvent:Connect(applyZone)
+applyZone({ zone = "lobby" })
+
+---------------------------------------------------------------- flickering lights
+
+task.spawn(function()
+	local state = {}
+	local blinkOn = false
+	local lastBlink = 0
+	while true do
+		local cam = workspace.CurrentCamera
+		local camPos = cam and cam.CFrame.Position or Vector3.zero
+		for _, p in CollectionService:GetTagged("Flicker") do
+			if p:IsA("BasePart") and p:IsDescendantOf(workspace) and (p.Position - camPos).Magnitude < 160 then
+				local s = state[p]
+				if not s then
+					s = { color = p.Color, on = true, next = 0 }
+					state[p] = s
+				end
+				local now = os.clock()
+				if now >= s.next then
+					s.on = not s.on
+					if s.on then
+						s.next = now + math.random() * 2.5 + 0.2
+					else
+						s.next = now + math.random() * 0.25 + 0.03
+					end
+					p.Material = s.on and Enum.Material.Neon or Enum.Material.SmoothPlastic
+					p.Color = s.on and s.color or s.color:Lerp(Color3.new(0, 0, 0), 0.7)
+					local l = p:FindFirstChildWhichIsA("Light")
+					if l then
+						l.Enabled = s.on
+					end
+				end
+			end
+		end
+		if os.clock() - lastBlink > 0.8 then
+			lastBlink = os.clock()
+			blinkOn = not blinkOn
+			for _, p in CollectionService:GetTagged("Blink") do
+				if p:IsA("BasePart") then
+					p.Transparency = blinkOn and 0 or 0.8
+				end
+			end
+		end
+		for p in state do
+			if not p.Parent then
+				state[p] = nil
+			end
+		end
+		task.wait(0.05)
+	end
+end)
