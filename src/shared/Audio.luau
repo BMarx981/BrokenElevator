@@ -62,4 +62,28 @@ function Audio.oneShot2D(parent: Instance, asset: string, volume: number?, life:
 	return player
 end
 
+-- A flat one-shot played at another speed (pitch) and run through distortion.
+-- Client only.
+function Audio.oneShot2DFx(parent: Instance, asset: string, opts: { volume: number?, speed: number?, distortion: number?, life: number? })
+	local player = Instance.new("AudioPlayer")
+	player.Asset = asset
+	player.Volume = opts.volume or 1
+	player.PlaybackSpeed = opts.speed or 1
+	local out = Instance.new("AudioDeviceOutput")
+	out.Parent = player
+	if opts.distortion and opts.distortion > 0 then
+		local dist = Instance.new("AudioDistortion")
+		dist.Level = opts.distortion
+		dist.Parent = player
+		wire(player, dist, player)
+		wire(dist, out, player)
+	else
+		wire(player, out, player)
+	end
+	player.Parent = parent
+	player:Play()
+	Debris:AddItem(player, opts.life or 8)
+	return player
+end
+
 return Audio

@@ -796,104 +796,379 @@ Remotes.Ride.OnClientEvent:Connect(function(kind, from, to, floors)
 end)
 
 ---------------------------------------------------------------- jumpscare
+-- About 1.1 s, inside the 1.3 s before the server kills: a white flash, the face
+-- slams in already huge with its jaw dropping, then shakes, glitches and
+-- lunges until a pair of screen-sized jaws snaps shut and it cuts to black.
+-- Two flashes in all (well under 3 a second) for photosensitive players.
+
+local HapticService = game:GetService("HapticService")
+
+local SCARE_RED = C(58, 0, 6)
+local LUNGE_AT = 0.88 -- the face rushes in so you end up inside the mouth
+local JAWS_AT = 1.0 -- the screen jaws start to close
+local CHOMP_AT = 1.1 -- and meet
 
 local scare = make("Frame", {
 	Name = "Jumpscare",
 	Size = UDim2.fromScale(1, 1),
-	BackgroundColor3 = C(20, 0, 0),
+	BackgroundColor3 = SCARE_RED,
 	Visible = false,
 	ZIndex = 60,
+	ClipsDescendants = true,
 }, gui)
 coverEdges(scare)
+
+local FACE_COLOR = C(82, 10, 16)
 local face = make("Frame", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.55),
-	Size = UDim2.fromScale(0.9, 1.1),
-	BackgroundColor3 = C(110, 14, 22),
+	Size = UDim2.fromScale(1.05, 1.05),
+	BackgroundColor3 = FACE_COLOR,
 	ZIndex = 61,
 }, scare)
-make("UIAspectRatioConstraint", { AspectRatio = 1 }, face)
+make("UIAspectRatioConstraint", { AspectRatio = 1, DominantAxis = Enum.DominantAxis.Height }, face)
 corner(face, 1000)
-local function eye(x)
-	local e = make("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(x, 0.3),
-		Size = UDim2.fromScale(0.2, 0.2),
-		BackgroundColor3 = C(255, 214, 40),
-		ZIndex = 62,
-	}, face)
-	corner(e, 1000)
+make("UIStroke", { Color = C(14, 0, 2), Thickness = 14 }, face)
+-- shade the brow and chin so the face looks lit from the middle
+make("UIGradient", {
+	Rotation = 90,
+	Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, C(70, 70, 70)),
+		ColorSequenceKeypoint.new(0.45, Color3.new(1, 1, 1)),
+		ColorSequenceKeypoint.new(1, C(50, 50, 50)),
+	}),
+}, face)
+local faceScale = make("UIScale", {}, face)
+
+-- Teeth and gum strips are sized off their parent's width (RelativeXX) so they
+-- keep their size while the mouth opens.
+local function tooth(parent, x, y, size, color, z)
 	make("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(0.18, 0.85),
-		BackgroundColor3 = Color3.new(0, 0, 0),
+		Position = UDim2.fromScale(x, y),
+		Size = UDim2.fromScale(size, size),
+		SizeConstraint = Enum.SizeConstraint.RelativeXX,
+		Rotation = 45,
+		BackgroundColor3 = color,
+		BorderSizePixel = 0,
+		ZIndex = z,
+	}, parent)
+end
+
+-- deep dark sockets with glowing slit eyes, half shut under a heavy brow
+local SOCKET = C(16, 0, 2)
+local pupils = {}
+local function eye(x)
+	local socket = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(x, 0.33),
+		Size = UDim2.fromScale(0.27, 0.27),
+		BackgroundColor3 = SOCKET,
+		ZIndex = 62,
+	}, face)
+	corner(socket, 1000)
+	local iris = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.56),
+		Size = UDim2.fromScale(0.56, 0.56),
+		BackgroundColor3 = C(255, 205, 50),
 		ZIndex = 63,
-	}, e)
+	}, socket)
+	corner(iris, 1000)
+	make("UIStroke", { Color = C(255, 50, 0), Thickness = 8, Transparency = 0.15 }, iris)
+	local pupil = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.32, 0.9),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		ZIndex = 64,
+	}, iris)
+	corner(pupil, 1000)
+	table.insert(pupils, pupil)
+	make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.12),
+		Size = UDim2.fromScale(1.35, 0.5),
+		Rotation = x < 0.5 and 20 or -20,
+		BackgroundColor3 = SOCKET,
+		BorderSizePixel = 0,
+		ZIndex = 65,
+	}, socket)
 end
 eye(0.3)
 eye(0.7)
-local mouth = make("Frame", {
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.68),
-	Size = UDim2.fromScale(0.78, 0.4),
-	BackgroundColor3 = C(10, 0, 0),
+
+-- a CanvasGroup so the rotated teeth are clipped to the mouth
+local mouth = make("CanvasGroup", {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromScale(0.86, 0.1),
+	BackgroundColor3 = C(6, 0, 0),
 	ZIndex = 62,
-	ClipsDescendants = true,
 }, face)
-corner(mouth, 40)
-for i = 0, 8 do
-	for _, top in { true, false } do
-		local t = make("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.06 + i * 0.11, top and 0 or 1),
-			Size = UDim2.fromScale(0.12, 0.32),
-			Rotation = 45,
-			BackgroundColor3 = C(232, 222, 182),
-			ZIndex = 63,
-		}, mouth)
-		make("UIAspectRatioConstraint", { AspectRatio = 1 }, t)
-	end
+corner(mouth, 50)
+local throat = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.55),
+	Size = UDim2.fromScale(0.3, 0.55),
+	BackgroundColor3 = C(90, 0, 10),
+	BackgroundTransparency = 0.6,
+	ZIndex = 63,
+}, mouth)
+corner(throat, 1000)
+local tongue = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 1),
+	Size = UDim2.fromScale(0.46, 0.38),
+	BackgroundColor3 = C(120, 22, 40),
+	ZIndex = 64,
+}, mouth)
+corner(tongue, 1000)
+for _, top in { true, false } do
+	make("Frame", {
+		AnchorPoint = Vector2.new(0, top and 0 or 1),
+		Position = UDim2.fromScale(0, top and 0 or 1),
+		Size = UDim2.fromScale(1, 0.035),
+		SizeConstraint = Enum.SizeConstraint.RelativeXX,
+		BackgroundColor3 = C(150, 30, 46),
+		BorderSizePixel = 0,
+		ZIndex = 65,
+	}, mouth)
 end
+-- uneven, yellowed fangs; a fixed seed keeps the same grin every time
+local rng = Random.new(13)
+local x = 0
+while x < 1.05 do
+	local size = rng:NextNumber(0.09, 0.15)
+	local shade = rng:NextInteger(170, 230)
+	tooth(mouth, x + size * 0.35, 0.02, size, C(shade + 15, shade, shade - 60), 66)
+	x += size * 0.72
+end
+x = rng:NextNumber(0, 0.04)
+while x < 1.05 do
+	local size = rng:NextNumber(0.08, 0.13)
+	local shade = rng:NextInteger(170, 230)
+	tooth(mouth, x + size * 0.35, 0.98, size, C(shade + 15, shade, shade - 60), 66)
+	x += size * 0.72
+end
+
+-- horizontal tears drawn on glitch frames
+local TEAR_COLORS = { Color3.new(0, 0, 0), C(255, 40, 40), C(40, 220, 255), C(100, 12, 20) }
+local tears = {}
+for _ = 1, 5 do
+	table.insert(tears, make("Frame", {
+		BorderSizePixel = 0,
+		BackgroundTransparency = 0.15,
+		ZIndex = 66,
+		Visible = false,
+	}, scare))
+end
+
+-- screen-sized jaws: the gum sits above its teeth so only their points show
+local function jaw(top)
+	local j = make("Frame", {
+		Size = UDim2.fromScale(1, 0.5),
+		BackgroundTransparency = 1,
+		ZIndex = 67,
+		Visible = false,
+	}, scare)
+	local gum = make("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = C(130, 18, 34),
+		BorderSizePixel = 0,
+		ZIndex = 69,
+	}, j)
+	-- darker away from the teeth
+	make("UIGradient", {
+		Rotation = top and 90 or -90,
+		Color = ColorSequence.new(C(25, 25, 25), Color3.new(1, 1, 1)),
+	}, gum)
+	-- sized off the jaw's height so the bite looks the same on any screen shape
+	local jx = top and 0 or 0.04
+	while jx < 1.05 do
+		local size = rng:NextNumber(0.28, 0.4)
+		local shade = rng:NextInteger(170, 230)
+		make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(jx, top and 1 or 0),
+			Size = UDim2.fromScale(size, size),
+			SizeConstraint = Enum.SizeConstraint.RelativeYY,
+			Rotation = 45,
+			BackgroundColor3 = C(shade + 15, shade, shade - 60),
+			BorderSizePixel = 0,
+			ZIndex = 68,
+		}, j)
+		jx += 0.08
+	end
+	return j
+end
+local topJaw = jaw(true)
+local bottomJaw = jaw(false)
+local TOP_OPEN, TOP_SHUT = -0.7, -0.08
+local BOTTOM_OPEN, BOTTOM_SHUT = 1.2, 0.58
+
+local flash = make("Frame", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = Color3.new(1, 1, 1),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ZIndex = 75,
+}, scare)
+
 local eatenText = text(scare, {
-	AnchorPoint = Vector2.new(0.5, 1),
-	Position = UDim2.fromScale(0.5, 0.95),
-	Size = UDim2.fromScale(0.6, 0.08),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromScale(0.7, 0.14),
 	Text = "YOU GOT EATEN!",
-	TextColor3 = C(255, 60, 60),
+	TextColor3 = C(255, 50, 50),
 	Font = Enum.Font.Creepster,
 	ZIndex = 70,
 	Visible = false,
 })
+local textScale = make("UIScale", {}, eatenText)
+
+local function rumble(level)
+	for _, input in { Enum.UserInputType.Gamepad1, Enum.UserInputType.Touch } do
+		pcall(function()
+			if HapticService:IsVibrationSupported(input) then
+				HapticService:SetMotor(input, Enum.VibrationMotor.Large, level)
+				HapticService:SetMotor(input, Enum.VibrationMotor.Small, level)
+			end
+		end)
+	end
+end
+
+local function backOut(x)
+	local c1 = 1.70158
+	return 1 + (c1 + 1) * (x - 1) ^ 3 + c1 * (x - 1) ^ 2
+end
 
 local scaring = false
-Remotes.Jumpscare.OnClientEvent:Connect(function(cause)
+Remotes.Jumpscare.OnClientEvent:Connect(function(_cause)
 	if scaring then
 		return
 	end
 	scaring = true
-	Audio.oneShot2D(SoundService, Config.Sounds.ScaryRoar, 3, 6)
-	scare.Visible = true
+	-- one roar stacked three ways: raw, a pitched-up screech and a sub rumble
+	local roar = Config.Sounds.ScaryRoar
+	Audio.oneShot2DFx(SoundService, roar, { volume = 4, distortion = 0.5, life = 6 })
+	Audio.oneShot2DFx(SoundService, roar, { volume = 2.5, speed = 1.6, distortion = 0.7, life = 4 })
+	Audio.oneShot2DFx(SoundService, roar, { volume = 4, speed = 0.5, distortion = 0.3, life = 10 })
+	rumble(1)
+
+	scare.BackgroundColor3 = SCARE_RED
 	scare.BackgroundTransparency = 0
+	scare.Visible = true
 	face.Visible = true
+	topJaw.Visible = true
+	bottomJaw.Visible = true
+	topJaw.Position = UDim2.fromScale(0, TOP_OPEN)
+	bottomJaw.Position = UDim2.fromScale(0, BOTTOM_OPEN)
 	eatenText.Visible = false
-	face.Size = UDim2.fromScale(0.25, 0.3)
-	TweenService:Create(face, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.fromScale(1.5, 1.8) }):Play()
+	flash.BackgroundColor3 = Color3.new(1, 1, 1)
+	flash.BackgroundTransparency = 0
+
 	local t0 = os.clock()
-	while os.clock() - t0 < 1.3 do
-		face.Position = UDim2.new(0.5, math.random(-30, 30), 0.55, math.random(-30, 30))
-		task.wait(0.03)
+	local calmed = false
+	while true do
+		local t = os.clock() - t0
+		if t >= CHOMP_AT then
+			break
+		end
+		-- size: slam in, creep closer, then rush in so the mouth fills the screen
+		local s, y = 1.35, 0.55
+		if t < 0.14 then
+			s = 0.55 + 0.55 * backOut(t / 0.14)
+		elseif t < LUNGE_AT then
+			s = 1.1 + 0.25 * (t - 0.14) / (LUNGE_AT - 0.14)
+		else
+			local k = ((t - LUNGE_AT) / (CHOMP_AT - LUNGE_AT)) ^ 2
+			s = 1.35 + 2.2 * k
+			y = 0.55 - 0.7 * k
+		end
+		faceScale.Scale = s
+		-- the jaw drops open and quivers; the pupils shrink to slits
+		local open = 0.1 + 0.32 * backOut(math.clamp((t - 0.03) / 0.2, 0, 1)) + 0.025 * math.sin(t * 45)
+		mouth.Size = UDim2.fromScale(0.86, open)
+		local pw = 0.32 - 0.24 * math.clamp(t / 0.18, 0, 1)
+		for _, p in pupils do
+			p.Size = UDim2.fromScale(pw, 0.9)
+		end
+		-- shake, with the odd glitch frame that tears the picture sideways
+		local amp = if t < 0.3 then 36 elseif t < LUNGE_AT then 18 else 44
+		local dx, dy = math.random(-amp, amp), math.random(-amp, amp)
+		local glitch = math.random() < 0.12
+		if glitch then
+			dx += math.random(-140, 140)
+		end
+		face.Position = UDim2.new(0.5, dx, y, dy)
+		face.Rotation = math.random(-40, 40) / 10
+		for _, bar in tears do
+			bar.Visible = glitch and math.random() < 0.7
+			if bar.Visible then
+				bar.Position = UDim2.fromScale(0, math.random())
+				bar.Size = UDim2.fromScale(1, 0.01 + math.random() * 0.05)
+				bar.BackgroundColor3 = TEAR_COLORS[math.random(#TEAR_COLORS)]
+			end
+		end
+		flash.BackgroundTransparency = math.clamp(t / 0.16, 0, 1)
+		local jk = math.clamp((t - JAWS_AT) / (CHOMP_AT - JAWS_AT), 0, 1) ^ 2
+		topJaw.Position = UDim2.fromScale(0, TOP_OPEN + (TOP_SHUT - TOP_OPEN) * jk)
+		bottomJaw.Position = UDim2.fromScale(0, BOTTOM_OPEN + (BOTTOM_SHUT - BOTTOM_OPEN) * jk)
+		if not calmed and t > 0.3 then
+			calmed = true
+			rumble(0.45)
+		end
+		RunService.RenderStepped:Wait()
+	end
+
+	-- CHOMP
+	for _, bar in tears do
+		bar.Visible = false
 	end
 	face.Visible = false
 	scare.BackgroundColor3 = Color3.new(0, 0, 0)
-	eatenText.Visible = true
-	-- stays black until the next character spawns (or a few seconds pass)
+	Audio.oneShot2DFx(SoundService, Config.Sounds.ScaryRoar, { volume = 5, speed = 0.35, distortion = 0.85, life = 8 })
+	rumble(1)
+	flash.BackgroundColor3 = C(170, 0, 0)
+	flash.BackgroundTransparency = 0.25
+	TweenService:Create(flash, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
 	local t1 = os.clock()
+	while os.clock() - t1 < 0.16 do
+		local ox = math.random(-22, 22)
+		topJaw.Position = UDim2.new(0, ox, TOP_SHUT, math.random(-12, 12))
+		bottomJaw.Position = UDim2.new(0, ox, BOTTOM_SHUT, math.random(-12, 12))
+		RunService.RenderStepped:Wait()
+	end
+	topJaw.Visible = false
+	bottomJaw.Visible = false
+
+	-- a beat of black, then the words slam in
+	task.wait(0.3)
+	rumble(0)
+	eatenText.Visible = true
+	textScale.Scale = 2.6
+	TweenService:Create(textScale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	task.spawn(function()
+		local t2 = os.clock()
+		while eatenText.Visible and os.clock() - t2 < 0.6 do
+			local fade = 1 - (os.clock() - t2) / 0.6
+			local a = math.floor(14 * fade)
+			eatenText.Position = UDim2.new(0.5, math.random(-a, a), 0.5, math.random(-a, a))
+			eatenText.Rotation = math.random(-30, 30) / 10 * fade
+			RunService.RenderStepped:Wait()
+		end
+		eatenText.Position = UDim2.fromScale(0.5, 0.5)
+		eatenText.Rotation = 0
+	end)
+
+	-- stays black until the next character spawns (or a few seconds pass)
+	local t3 = os.clock()
 	local spawned = false
 	local conn = player.CharacterAdded:Connect(function()
 		spawned = true
 	end)
-	while not spawned and os.clock() - t1 < Config.RespawnTime + 3 do
+	while not spawned and os.clock() - t3 < Config.RespawnTime + 3 do
 		task.wait(0.1)
 	end
 	conn:Disconnect()
@@ -901,8 +1176,11 @@ Remotes.Jumpscare.OnClientEvent:Connect(function(cause)
 	TweenService:Create(scare, TweenInfo.new(0.8), { BackgroundTransparency = 1 }):Play()
 	task.wait(0.8)
 	scare.Visible = false
-	scare.BackgroundColor3 = C(20, 0, 0)
+	scare.BackgroundColor3 = SCARE_RED
 	eatenText.Visible = false
+	faceScale.Scale = 1
+	face.Position = UDim2.fromScale(0.5, 0.55)
+	face.Rotation = 0
 	scaring = false
 end)
 
