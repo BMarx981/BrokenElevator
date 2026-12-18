@@ -5,7 +5,7 @@ local folder = Instance.new("Folder")
 folder.Name = "Remotes"
 
 local Remotes = {}
-for _, name in { "Hud", "Notify", "Jumpscare", "Zone", "ShaftWarning", "OpenKeypad", "Fade", "RunEnd", "Escaped", "Loading", "Ride" } do
+for _, name in { "Hud", "Notify", "Jumpscare", "Zone", "ShaftWarning", "OpenKeypad", "Fade", "RunEnd", "Escaped", "Loading", "Ride", "Spectate" } do
 	local e = Instance.new("RemoteEvent")
 	e.Name = name
 	e.Parent = folder

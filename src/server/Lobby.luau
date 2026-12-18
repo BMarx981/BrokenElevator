@@ -164,6 +164,17 @@ function Lobby.build()
 	end
 end
 
+-- standing on a building's queue pad (for PLAY AGAIN)
+function Lobby.padCF(buildingId)
+	for _, pad in pads do
+		if pad.cfg.id == buildingId then
+			local p = pad.center + V(math.random(-3, 3), 4, math.random(-3, 3))
+			return CFrame.lookAt(p, p + V(0, 0, -1))
+		end
+	end
+	return nil
+end
+
 local function inPad(pad, root)
 	local d = root.Position - pad.center
 	return math.abs(d.X) < 6 and math.abs(d.Z) < 6 and d.Y < 10 and d.Y > -2

@@ -37,7 +37,7 @@ Lighting.FogStart = 30
 Lighting.FogEnd = 300
 
 Lobby.build()
-RunManager.init(Lobby.spawnCF)
+RunManager.init(Lobby.spawnCF, Lobby.padCF)
 Lobby.start(RunManager)
 
 -- Studio test hooks: ServerStorage.DevCommand:Invoke("start", "Hotel") etc.
@@ -100,6 +100,9 @@ dev.OnInvoke = function(cmd, a, b)
 	elseif cmd == "kill" then
 		run:killPlayer(player, a or "elevator")
 		return "killed"
+	elseif cmd == "escape" then
+		run:setFloor(player, run.cfg.floors)
+		return string.format("escaped; call button %d won, %d lost", run.gambles.won, run.gambles.lost)
 	end
 	return "unknown command"
 end

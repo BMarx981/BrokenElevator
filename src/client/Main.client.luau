@@ -1181,38 +1181,194 @@ Remotes.Escaped.OnClientEvent:Connect(function()
 	end)
 end)
 
+-- The results screen: your result, the run's time and call-button gambles, a
+-- row per player, and PLAY AGAIN / LOBBY. It stays up until you pick one.
+local RESULTS_W, ROW, ROWS_Y = 480, 38, 146
+local GREEN, RED = C(120, 255, 140), C(255, 90, 80)
+
 local results = make("Frame", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromOffset(460, 300),
+	Size = UDim2.fromOffset(RESULTS_W, 300),
 	BackgroundColor3 = C(14, 12, 12),
-	BackgroundTransparency = 0.1,
+	BackgroundTransparency = 0.05,
 	Visible = false,
 	ZIndex = 45,
 }, gui)
 corner(results, 14)
-make("UIStroke", { Color = C(255, 80, 70), Thickness = 2 }, results)
-local resultsText = text(results, {
-	Position = UDim2.new(0, 20, 0, 16),
-	Size = UDim2.new(1, -40, 1, -32),
-	TextScaled = false,
-	TextSize = 20,
-	TextYAlignment = Enum.TextYAlignment.Top,
+local resultsStroke = make("UIStroke", { Color = C(255, 80, 70), Thickness = 2 }, results)
+local resultsHead = text(results, {
+	Position = UDim2.fromOffset(20, 14),
+	Size = UDim2.new(1, -40, 0, 42),
+	Font = Enum.Font.GothamBlack,
+	ZIndex = 46,
+})
+local resultsSub = text(results, {
+	Position = UDim2.fromOffset(20, 58),
+	Size = UDim2.new(1, -40, 0, 20),
+	Font = Enum.Font.GothamBold,
+	TextColor3 = C(170, 160, 150),
 	ZIndex = 46,
 })
 
+local function statBox(x, label)
+	local box = make("Frame", {
+		Position = UDim2.new(x, x == 0 and 20 or 6, 0, 88),
+		Size = UDim2.new(0.5, -26, 0, 46),
+		BackgroundColor3 = C(30, 25, 22),
+		ZIndex = 46,
+	}, results)
+	corner(box, 8)
+	text(box, {
+		Position = UDim2.fromOffset(0, 4),
+		Size = UDim2.new(1, 0, 0, 14),
+		Text = label,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = C(150, 140, 130),
+		ZIndex = 47,
+	})
+	return text(box, {
+		Position = UDim2.fromOffset(6, 18),
+		Size = UDim2.new(1, -12, 0, 24),
+		Font = Enum.Font.GothamBlack,
+		ZIndex = 47,
+	})
+end
+local statTime = statBox(0, "TIME")
+local statCalls = statBox(0.5, "CALL BUTTON")
+
+local resultsRows = make("Frame", {
+	Position = UDim2.fromOffset(20, ROWS_Y),
+	Size = UDim2.new(1, -40, 0, 0),
+	BackgroundTransparency = 1,
+	ZIndex = 46,
+}, results)
+
+local function resultsButton(label, x, color)
+	local b = make("TextButton", {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(x, x == 0 and 20 or 6, 1, -16),
+		Size = UDim2.new(0.5, -26, 0, 48),
+		BackgroundColor3 = color,
+		Text = label,
+		TextColor3 = Color3.new(1, 1, 1),
+		Font = Enum.Font.GothamBlack,
+		TextSize = 20,
+		ZIndex = 47,
+	}, results)
+	corner(b, 10)
+	return b
+end
+local againButton = resultsButton("PLAY AGAIN", 0, C(40, 130, 60))
+local lobbyButton = resultsButton("LOBBY", 0.5, C(70, 60, 56))
+
+local function clock(seconds)
+	seconds = math.max(0, math.floor(seconds or 0))
+	return string.format("%d:%02d", seconds // 60, seconds % 60)
+end
+
+local resultsToken = 0
+local resultsBuilding
+local function closeResults()
+	resultsToken += 1
+	results.Visible = false
+end
+againButton.Activated:Connect(function()
+	if resultsBuilding then
+		Remotes.RunEnd:FireServer("again", resultsBuilding)
+	end
+	closeResults()
+end)
+lobbyButton.Activated:Connect(closeResults)
+
 Remotes.RunEnd.OnClientEvent:Connect(function(data)
-	local esc = #data.escaped > 0 and table.concat(data.escaped, ", ") or "nobody"
-	local eaten = #data.eaten > 0 and table.concat(data.eaten, ", ") or "nobody"
-	resultsText.Text = string.format(
-		"<font size='30'><b>%s</b></font>\n\n<font color='#7dff8a'>ESCAPED:</font> %s\n\n<font color='#ff6a5a'>EATEN:</font> %s\n\n<font color='#aaaaaa'>Back to the lobby in a moment...</font>",
-		data.building:upper(),
-		esc,
-		eaten
-	)
+	resultsBuilding = data.id
+	local list = table.clone(data.players or {})
+	-- escapers first (fastest first), then by how high they got
+	table.sort(list, function(a, b)
+		if a.escaped ~= b.escaped then
+			return a.escaped
+		end
+		if a.escaped then
+			return (a.escapeTime or 0) < (b.escapeTime or 0)
+		end
+		return (a.floor or 0) > (b.floor or 0)
+	end)
+
+	local me
+	for _, r in list do
+		if r.userId == player.UserId then
+			me = r
+		end
+	end
+	local won = me and me.escaped
+	resultsHead.Text = won and "YOU ESCAPED!" or "YOU GOT EATEN"
+	resultsHead.TextColor3 = won and GREEN or RED
+	resultsStroke.Color = won and C(90, 220, 110) or C(255, 80, 70)
+	resultsSub.Text = string.format("%s   %s%s", (data.building or ""):upper(), string.rep("★", data.stars or 0), string.rep("☆", 5 - (data.stars or 0)))
+
+	statTime.Text = clock(data.time)
+	local g = data.gambles or { won = 0, lost = 0 }
+	if g.won + g.lost == 0 then
+		statCalls.Text = "<font color='#999999'>never pressed</font>"
+	else
+		statCalls.Text = string.format("<font color='#7dff8a'>%d ride%s</font>  ·  <font color='#ff6a5a'>%d evil</font>", g.won, g.won == 1 and "" or "s", g.lost)
+	end
+
+	resultsRows:ClearAllChildren()
+	for i, r in list do
+		local row = make("Frame", {
+			Position = UDim2.fromOffset(0, (i - 1) * ROW),
+			Size = UDim2.new(1, 0, 0, ROW - 6),
+			BackgroundColor3 = r.userId == player.UserId and C(44, 36, 28) or C(26, 22, 20),
+			ZIndex = 46,
+		}, resultsRows)
+		corner(row, 8)
+		local headImg = make("ImageLabel", {
+			Position = UDim2.fromOffset(4, 3),
+			Size = UDim2.fromOffset(26, 26),
+			BackgroundColor3 = C(40, 34, 30),
+			Image = string.format("rbxthumb://type=AvatarHeadShot&id=%d&w=48&h=48", r.userId or 0),
+			ZIndex = 47,
+		}, row)
+		corner(headImg, 13)
+		text(row, {
+			Position = UDim2.fromOffset(38, 6),
+			Size = UDim2.new(0.5, -40, 0, 20),
+			Text = r.name or "?",
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Font = Enum.Font.GothamBold,
+			ZIndex = 47,
+		})
+		local outcome
+		if r.escaped then
+			outcome = string.format("<font color='#7dff8a'>ESCAPED  %s</font>", clock(r.escapeTime))
+		else
+			outcome = string.format("<font color='#ff6a5a'>EATEN</font> <font color='#aaaaaa'>on floor %d</font>", r.floor or 1)
+		end
+		if data.respawn and (r.deaths or 0) > 0 then
+			outcome ..= string.format("  <font color='#aaaaaa'>☠ %d</font>", r.deaths)
+		end
+		text(row, {
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -10, 0, 7),
+			Size = UDim2.new(0.5, 0, 0, 18),
+			Text = outcome,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			Font = Enum.Font.GothamBold,
+			ZIndex = 47,
+		})
+	end
+	results.Size = UDim2.fromOffset(RESULTS_W, ROWS_Y + #list * ROW + 8 + 48 + 16)
+
+	resultsToken += 1
+	local token = resultsToken
 	results.Visible = true
-	task.delay(6.5, function()
-		results.Visible = false
+	-- don't leave it up forever if nobody clicks
+	task.delay(45, function()
+		if resultsToken == token then
+			closeResults()
+		end
 	end)
 end)
 
@@ -1400,7 +1556,7 @@ local function applyScreenFit()
 
 	-- the keypad is centred and its close button sits 36 px above it
 	keypadScale.Scale = fit(vp, 300, (215 + 36) * 2, 0.95, 0.95)
-	resultsScale.Scale = fit(vp, 460, 300, 0.9, 0.85)
+	resultsScale.Scale = fit(vp, results.Size.X.Offset, results.Size.Y.Offset, 0.9, 0.85)
 	markerScale.Scale = small and 0.8 or 1
 	rideScale.Scale = fit(vp, 380, 190, 0.9, 0.6)
 
@@ -1448,6 +1604,7 @@ local function watchCamera()
 end
 workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchCamera)
 UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(applyScreenFit)
+results:GetPropertyChangedSignal("Size"):Connect(applyScreenFit) -- it grows with the team
 hudToggle.Activated:Connect(function()
 	hudCollapsed = not hudCollapsed
 	applyScreenFit() -- collapsing changes the HUD height, so rescale too
@@ -1495,6 +1652,195 @@ local function applyZone(zone)
 end
 Remotes.Zone.OnClientEvent:Connect(applyZone)
 applyZone({ zone = "lobby" })
+
+---------------------------------------------------------------- spectating
+
+-- When you're eaten in a building with no respawns, you come back in the lobby
+-- and the camera follows a teammate who is still climbing.
+local spec = make("Frame", {
+	Name = "Spectate",
+	AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.new(0.5, 0, 1, -24),
+	Size = UDim2.fromOffset(420, 64),
+	BackgroundColor3 = C(14, 11, 11),
+	BackgroundTransparency = 0.1,
+	Visible = false,
+	ZIndex = 30,
+}, gui)
+corner(spec, 12)
+make("UIStroke", { Color = C(255, 70, 60), Thickness = 2 }, spec)
+local specScale = make("UIScale", {}, spec)
+
+local function specButton(label, pos, size, color)
+	local b = make("TextButton", {
+		Position = pos,
+		Size = size,
+		BackgroundColor3 = color or C(50, 40, 38),
+		Text = label,
+		TextColor3 = Color3.new(1, 1, 1),
+		Font = Enum.Font.GothamBlack,
+		TextScaled = true,
+		ZIndex = 31,
+	}, spec)
+	corner(b, 8)
+	make("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }, b)
+	return b
+end
+local specPrev = specButton("◀", UDim2.fromOffset(8, 8), UDim2.fromOffset(48, 48))
+local specNext = specButton("▶", UDim2.fromOffset(276, 8), UDim2.fromOffset(48, 48))
+local specLobby = specButton("LOBBY", UDim2.fromOffset(332, 8), UDim2.fromOffset(80, 48), C(120, 40, 36))
+text(spec, {
+	Position = UDim2.fromOffset(62, 6),
+	Size = UDim2.fromOffset(208, 16),
+	Text = "SPECTATING",
+	TextColor3 = C(255, 90, 80),
+	Font = Enum.Font.GothamBlack,
+	ZIndex = 31,
+})
+local specName = text(spec, {
+	Position = UDim2.fromOffset(62, 22),
+	Size = UDim2.fromOffset(208, 24),
+	Font = Enum.Font.GothamBlack,
+	ZIndex = 31,
+})
+local specFloor = text(spec, {
+	Position = UDim2.fromOffset(62, 46),
+	Size = UDim2.fromOffset(208, 14),
+	Font = Enum.Font.GothamMedium,
+	TextColor3 = C(170, 160, 150),
+	ZIndex = 31,
+})
+
+local specActive = false -- the server has us watching a run
+local specQuit = false -- we pressed LOBBY (until the server sends a fresh run)
+local specTargets = {} -- userIds still climbing
+local specIndex = 1
+local specZone
+local teamFloors = {} -- userId -> floor, from the HUD data
+
+Remotes.Hud.OnClientEvent:Connect(function(data)
+	table.clear(teamFloors)
+	if data then
+		for _, m in data.team or {} do
+			if m.userId then
+				teamFloors[m.userId] = m.floor
+			end
+		end
+	end
+	local f = specTargets[specIndex] and teamFloors[specTargets[specIndex]]
+	specFloor.Text = f and string.format("Floor %d", f) or ""
+end)
+
+local function ownHumanoid()
+	return player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+end
+
+local function watchCurrent()
+	local cam = workspace.CurrentCamera
+	if #specTargets == 0 then
+		specName.Text = "nobody left"
+		specFloor.Text = ""
+		return
+	end
+	specIndex = (specIndex - 1) % #specTargets + 1
+	local target = Players:GetPlayerByUserId(specTargets[specIndex])
+	local hum = target and target.Character and target.Character:FindFirstChildOfClass("Humanoid")
+	specName.Text = target and target.DisplayName or "..."
+	local f = teamFloors[specTargets[specIndex]]
+	specFloor.Text = f and string.format("Floor %d", f) or ""
+	if hum and cam then
+		cam.CameraSubject = hum
+	end
+end
+
+local function showSpectate(on)
+	spec.Visible = on
+	if on then
+		local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+		specScale.Scale = math.min(1, vp.X * 0.92 / 420)
+		if specZone then
+			applyZone(specZone)
+		end
+		watchCurrent()
+	else
+		local cam = workspace.CurrentCamera
+		local hum = ownHumanoid()
+		if cam and hum then
+			cam.CameraSubject = hum
+		end
+	end
+end
+
+local function cycle(step)
+	if spec.Visible and #specTargets > 0 then
+		specIndex += step
+		watchCurrent()
+	end
+end
+specPrev.Activated:Connect(function()
+	cycle(-1)
+end)
+specNext.Activated:Connect(function()
+	cycle(1)
+end)
+specLobby.Activated:Connect(function()
+	specQuit = true
+	showSpectate(false)
+	applyZone({ zone = "lobby" })
+	Remotes.Spectate:FireServer("stop")
+end)
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed or not spec.Visible then
+		return
+	end
+	local k = input.KeyCode
+	if k == Enum.KeyCode.Q or k == Enum.KeyCode.ButtonL1 then
+		cycle(-1)
+	elseif k == Enum.KeyCode.E or k == Enum.KeyCode.ButtonR1 then
+		cycle(1)
+	end
+end)
+
+Remotes.Spectate.OnClientEvent:Connect(function(kind, targets, zone)
+	if kind == "stop" then
+		specActive, specQuit = false, false
+		if spec.Visible then
+			showSpectate(false)
+			applyZone({ zone = "lobby" })
+		end
+		return
+	end
+	-- "targets": who is still climbing. Keep watching the same person if we can.
+	local current = specTargets[specIndex]
+	specTargets = targets or {}
+	specZone = zone
+	specIndex = table.find(specTargets, current) or 1
+	if specQuit then
+		return
+	end
+	if not specActive then
+		specActive = true
+		-- let the jumpscare finish before the camera jumps away
+		task.spawn(function()
+			while scaring do
+				task.wait(0.1)
+			end
+			if specActive and not specQuit then
+				showSpectate(true)
+			end
+		end)
+	elseif spec.Visible then
+		watchCurrent()
+	end
+end)
+
+-- the camera resets to our own character on respawn; point it back
+player.CharacterAdded:Connect(function()
+	if spec.Visible then
+		task.wait(0.2)
+		watchCurrent()
+	end
+end)
 
 ---------------------------------------------------------------- flickering lights
 

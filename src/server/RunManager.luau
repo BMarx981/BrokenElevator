@@ -22,10 +22,17 @@ local C = Color3.fromRGB
 local RunManager = {
 	runs = {},
 	runOf = {},
+	-- players knocked OUT of a run, watching their team: player -> run
+	spectators = {},
+	-- players who pressed PLAY AGAIN on the results screen: player -> building id
+	playAgain = {},
 }
 
 local lobbySpawn: () -> CFrame = function()
 	return CFrame.new(0, 5, 30)
+end
+local padSpawn: (string) -> CFrame? = function()
+	return nil
 end
 local usedSlots = {}
 
@@ -98,7 +105,7 @@ function Run:hudFor(player)
 	if st.escaped then
 		data.objective = "You escaped! Waiting for your team..."
 	elseif not st.alive then
-		data.objective = cfg.respawn and "Respawning..." or "You got eaten."
+		data.objective = cfg.respawn and "Respawning..." or "You're OUT. Watch your team climb!"
 	else
 		local floor = self:floorAt(st.floor)
 		data.objective = Puzzles.objective(floor)
@@ -116,11 +123,37 @@ function Run:hudFor(player)
 	return data
 end
 
+-- teammates still climbing, for spectators to watch
+function Run:spectateTargets()
+	local ids = {}
+	for p, s in self.players do
+		if p.Parent and not s.out and not s.escaped then
+			table.insert(ids, p.UserId)
+		end
+	end
+	return ids
+end
+
+function Run:sendSpectate(player)
+	Remotes.Hud:FireClient(player, self:hudFor(player))
+	Remotes.Spectate:FireClient(player, "targets", self:spectateTargets(), self:zoneFor())
+end
+
 function Run:refreshHud()
 	for p in self.players do
 		if RunManager.runOf[p] == self then
 			Remotes.Hud:FireClient(p, self:hudFor(p))
+		elseif RunManager.spectators[p] == self and p.Parent then
+			self:sendSpectate(p)
 		end
+	end
+end
+
+function RunManager.stopSpectating(player)
+	if RunManager.spectators[player] then
+		RunManager.spectators[player] = nil
+		Remotes.Spectate:FireClient(player, "stop")
+		Remotes.Hud:FireClient(player, nil)
 	end
 end
 
@@ -180,6 +213,7 @@ function Run:onDied(player)
 	end
 	st.alive = false
 	st.dying = false
+	st.deaths = (st.deaths or 0) + 1
 	local name = player.DisplayName
 	if self.cfg.respawn then
 		self:notifyAll(name .. " got eaten! They'll be back in a moment.", C(255, 90, 90))
@@ -187,6 +221,7 @@ function Run:onDied(player)
 		st.out = true
 		self:notifyAll(name .. " got eaten and is OUT!", C(255, 60, 60))
 		RunManager.runOf[player] = nil
+		RunManager.spectators[player] = self -- they respawn in the lobby, watching
 	end
 	self:updateActivation()
 	self:refreshHud()
@@ -219,6 +254,7 @@ function Run:setFloor(player, index)
 	st.floor = index
 	if index >= self.cfg.floors then
 		st.escaped = true
+		st.escapeTime = self.startTime and (os.clock() - self.startTime) or nil
 		Remotes.Escaped:FireClient(player)
 		self:notifyAll(player.DisplayName .. " ESCAPED to the roof!", C(120, 255, 140))
 		self:checkEnd()
@@ -259,7 +295,9 @@ end
 
 function Run:sendToLobby(player)
 	if player.Character then
-		player.Character:PivotTo(lobbySpawn())
+		local again = RunManager.playAgain[player]
+		RunManager.playAgain[player] = nil
+		player.Character:PivotTo(again and padSpawn(again) or lobbySpawn())
 	end
 	Remotes.Zone:FireClient(player, { zone = "lobby" })
 	Remotes.Hud:FireClient(player, nil)
@@ -292,13 +330,33 @@ function Run:finish()
 		return
 	end
 	self.ended = true
-	local escaped, eaten = {}, {}
+	local cfg = self.cfg
+	local results = {
+		building = cfg.name,
+		id = cfg.id,
+		stars = cfg.stars,
+		floors = cfg.floors,
+		respawn = cfg.respawn,
+		time = self.startTime and (os.clock() - self.startTime) or 0,
+		gambles = self.gambles,
+		players = {},
+	}
 	for p, st in self.players do
-		table.insert(st.escaped and escaped or eaten, p.DisplayName)
+		table.insert(results.players, {
+			name = p.DisplayName,
+			userId = p.UserId,
+			escaped = st.escaped,
+			floor = math.min(st.floor + 1, cfg.floors),
+			deaths = st.deaths or 0,
+			escapeTime = st.escapeTime,
+		})
 	end
 	for p in self.players do
 		if p.Parent then
-			Remotes.RunEnd:FireClient(p, { building = self.cfg.name, escaped = escaped, eaten = eaten })
+			Remotes.RunEnd:FireClient(p, results)
+		end
+		if RunManager.spectators[p] == self then
+			RunManager.stopSpectating(p)
 		end
 	end
 	for _, seg in self.segments or {} do
@@ -338,9 +396,14 @@ local function hookCallButton(run, floor)
 			run:notify(player, "An elevator is already coming... LISTEN!", C(255, 180, 80))
 			return
 		end
-		local ok = Elevator.call(floor, false)
+		local ok, kind = Elevator.call(floor, false)
 		if not ok then
 			return
+		end
+		if kind == "scary" then
+			run.gambles.lost += 1
+		else
+			run.gambles.won += 1
 		end
 		floor.callUsed = true
 		floor.callPrompt.ActionText = "Broken"
@@ -378,7 +441,9 @@ function RunManager.start(cfg, players)
 	run.origin = Vector3.new(4000 + slot * 400, 0, 0)
 	run.players = {}
 	run.ended = false
+	run.gambles = { won = 0, lost = 0 } -- call button: free rides vs evil elevators
 	for _, p in players do
+		RunManager.stopSpectating(p)
 		run.players[p] = { floor = 0, alive = true, out = false, escaped = false }
 		RunManager.runOf[p] = run
 		Remotes.Loading:FireClient(p, "start", cfg.id)
@@ -434,6 +499,7 @@ function RunManager.start(cfg, players)
 	for p in run.players do
 		Remotes.Loading:FireClient(p, "done")
 	end
+	run.startTime = os.clock() -- the run clock starts when the loading card clears
 	run:updateActivation()
 	run:refreshHud()
 	run:notifyAll("Find the CROWBAR to open the shaft... or risk the call button!", C(255, 220, 120))
@@ -451,8 +517,9 @@ function RunManager.start(cfg, players)
 	return run
 end
 
-function RunManager.init(spawnFn)
+function RunManager.init(spawnFn, padFn)
 	lobbySpawn = spawnFn
+	padSpawn = padFn or padSpawn
 
 	local function onCharacter(player, char)
 		local run = RunManager.runOf[player]
@@ -460,7 +527,12 @@ function RunManager.init(spawnFn)
 			run:onCharacterAdded(player, char)
 		else
 			Remotes.Zone:FireClient(player, { zone = "lobby" })
-			Remotes.Hud:FireClient(player, nil)
+			local watching = RunManager.spectators[player]
+			if watching and not watching.ended then
+				watching:sendSpectate(player) -- knocked out: respawned in the lobby, now watching
+			else
+				Remotes.Hud:FireClient(player, nil)
+			end
 		end
 	end
 	local function onPlayer(player)
@@ -481,6 +553,34 @@ function RunManager.init(spawnFn)
 			run:removePlayer(player)
 		end
 		RunManager.runOf[player] = nil
+		RunManager.spectators[player] = nil
+		RunManager.playAgain[player] = nil
+	end)
+
+	-- results screen: PLAY AGAIN puts you back on that building's queue pad
+	Remotes.RunEnd.OnServerEvent:Connect(function(player, cmd, buildingId)
+		if cmd ~= "again" or typeof(buildingId) ~= "string" or not Config.ById[buildingId] then
+			return
+		end
+		local run = RunManager.runOf[player]
+		if run and not run.ended then
+			return -- still playing
+		end
+		RunManager.stopSpectating(player)
+		if run then
+			RunManager.playAgain[player] = buildingId -- moved to the pad when the run sends everyone back
+		elseif player.Character then
+			local cf = padSpawn(buildingId)
+			if cf then
+				player.Character:PivotTo(cf)
+			end
+		end
+	end)
+
+	Remotes.Spectate.OnServerEvent:Connect(function(player, cmd)
+		if cmd == "stop" then
+			RunManager.stopSpectating(player)
+		end
 	end)
 
 	local lastSubmit = {}
