@@ -1892,3 +1892,6 @@ task.spawn(function()
 		task.wait(0.05)
 	end
 end)
+
+-- tells the join screen (ReplicatedFirst) that the HUD and lobby are set up
+player:SetAttribute("ClientReady", true)

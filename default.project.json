@@ -3,6 +3,9 @@
   "servePort": 34873,
   "tree": {
     "$className": "DataModel",
+    "ReplicatedFirst": {
+      "$path": "src/first"
+    },
     "ReplicatedStorage": {
       "Shared": { "$path": "src/shared" }
     },
