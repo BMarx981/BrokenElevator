@@ -370,9 +370,19 @@ function RunManager.start(cfg, players)
 	for _, p in players do
 		run.players[p] = { floor = 0, alive = true, out = false, escaped = false }
 		RunManager.runOf[p] = run
-		Remotes.Fade:FireClient(p, true, "Entering " .. cfg.name .. "...")
+		Remotes.Loading:FireClient(p, "start", cfg.id)
 	end
 	table.insert(RunManager.runs, run)
+	local loadStart = os.clock()
+
+	-- loading card progress: one step per floor, one per shaft, one for puzzles
+	local steps, done = cfg.floors * 2 + 1, 0
+	local function progress(label)
+		done += 1
+		for p in run.players do
+			Remotes.Loading:FireClient(p, "progress", done / steps, label)
+		end
+	end
 
 	run.folder = Instance.new("Folder")
 	run.folder.Name = "Run" .. slot .. "_" .. cfg.id
@@ -381,6 +391,7 @@ function RunManager.start(cfg, players)
 	run.floors = {}
 	for i = 0, cfg.floors - 1 do
 		run.floors[i + 1] = FloorGen.build(run, i)
+		progress(string.format("Building floor %d / %d", i + 1, cfg.floors))
 		task.wait()
 	end
 	run.roof = FloorGen.buildRoof(run, cfg.floors)
@@ -389,12 +400,14 @@ function RunManager.start(cfg, players)
 		local lower = run.floors[i + 1]
 		local upper = run:floorAt(i + 1)
 		run.segments[i + 1] = Shaft.build(run, lower, upper)
+		progress(string.format("Rigging the shaft %d / %d", i + 1, cfg.floors))
 		task.wait()
 	end
 	for _, floor in run.floors do
 		Puzzles.setup(floor)
 		hookCallButton(run, floor)
 	end
+	progress("Hiding the crowbars...")
 
 	local n = 0
 	for p in run.players do
@@ -405,9 +418,10 @@ function RunManager.start(cfg, players)
 			Remotes.Zone:FireClient(p, run:zoneFor())
 		end
 	end
-	task.wait(0.6)
+	-- keep the card up long enough to read, even when the build is quick
+	task.wait(math.max(0.6, Config.LoadingCardMinTime - (os.clock() - loadStart)))
 	for p in run.players do
-		Remotes.Fade:FireClient(p, false)
+		Remotes.Loading:FireClient(p, "done")
 	end
 	run:updateActivation()
 	run:refreshHud()

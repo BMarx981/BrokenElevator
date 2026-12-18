@@ -175,6 +175,175 @@ local function setFade(on, msg)
 end
 Remotes.Fade.OnClientEvent:Connect(setFade)
 
+---------------------------------------------------------------- building loading card
+
+local TIPS = {
+	"The CALL BUTTON is a gamble: one try per floor.",
+	"Hear elevator music? Safe. Hear breathing? RUN!",
+	"Find the CROWBAR to pry open the OUT OF ORDER shaft door.",
+	"In the shaft, hide in a green vent when you hear breathing.",
+	"Code notes are scattered around the floor. Find them all.",
+	"Some doors need a KEY. Others need FUSES in the fuse box.",
+}
+
+local card = make("CanvasGroup", {
+	Name = "LoadingCard",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromScale(0.9, 0.8),
+	BackgroundColor3 = C(14, 11, 11),
+	GroupTransparency = 1,
+	Visible = false,
+	ZIndex = 52,
+}, gui)
+make("UISizeConstraint", { MaxSize = Vector2.new(620, 400) }, card)
+corner(card, 14)
+local cardStroke = make("UIStroke", { Color = C(120, 30, 30), Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, card)
+
+local cardDifficulty = text(card, {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.fromScale(0.5, 0.05),
+	Size = UDim2.fromScale(0.3, 0.075),
+	BackgroundTransparency = 0,
+	TextColor3 = C(10, 10, 10),
+	Font = Enum.Font.GothamBlack,
+})
+corner(cardDifficulty, 6)
+local cardName = text(card, {
+	Position = UDim2.fromScale(0.05, 0.14),
+	Size = UDim2.fromScale(0.9, 0.2),
+	Font = Enum.Font.Creepster,
+	TextColor3 = C(235, 225, 215),
+})
+local cardStars = text(card, {
+	Position = UDim2.fromScale(0.05, 0.34),
+	Size = UDim2.fromScale(0.9, 0.085),
+	TextColor3 = C(255, 205, 70),
+})
+local cardTagline = text(card, {
+	Position = UDim2.fromScale(0.05, 0.44),
+	Size = UDim2.fromScale(0.9, 0.07),
+	Font = Enum.Font.GothamMedium,
+	TextColor3 = C(170, 160, 155),
+})
+local cardFacts = text(card, {
+	Position = UDim2.fromScale(0.05, 0.54),
+	Size = UDim2.fromScale(0.9, 0.065),
+	Font = Enum.Font.GothamBold,
+})
+local cardTip = text(card, {
+	Position = UDim2.fromScale(0.08, 0.64),
+	Size = UDim2.fromScale(0.84, 0.13),
+	Font = Enum.Font.GothamMedium,
+	TextColor3 = C(255, 200, 90),
+})
+local barBack = make("Frame", {
+	Position = UDim2.fromScale(0.08, 0.82),
+	Size = UDim2.fromScale(0.84, 0.035),
+	BackgroundColor3 = C(40, 34, 34),
+}, card)
+corner(barBack, 6)
+local barFill = make("Frame", {
+	Size = UDim2.fromScale(0, 1),
+	BackgroundColor3 = C(200, 60, 50),
+}, barBack)
+corner(barFill, 6)
+local cardStatus = text(card, {
+	Position = UDim2.fromScale(0.08, 0.875),
+	Size = UDim2.fromScale(0.84, 0.06),
+	Font = Enum.Font.Gotham,
+	TextColor3 = C(150, 145, 140),
+})
+
+local loadToken = 0
+
+local function hideCard(token)
+	if token ~= loadToken or not card.Visible then
+		return
+	end
+	loadToken += 1 -- stops the tip and flicker loops
+	local hidToken = loadToken
+	TweenService:Create(card, TweenInfo.new(0.5), { GroupTransparency = 1 }):Play()
+	setFade(false)
+	task.delay(0.5, function()
+		if loadToken == hidToken then
+			card.Visible = false
+		end
+	end)
+end
+
+local function showCard(buildingId)
+	local b = Config.ById[buildingId]
+	if not b then
+		setFade(true, "Entering...")
+		return
+	end
+	loadToken += 1
+	local token = loadToken
+
+	cardDifficulty.Text = b.difficulty
+	cardDifficulty.BackgroundColor3 = b.padColor
+	cardStroke.Color = b.padColor:Lerp(Color3.new(0, 0, 0), 0.4)
+	barFill.BackgroundColor3 = b.padColor
+	cardName.Text = b.name:upper()
+	cardStars.Text = string.rep("★", b.stars) .. string.rep("☆", 5 - b.stars)
+	cardTagline.Text = b.tagline or ""
+	cardFacts.Text = string.format(
+		"%d FLOORS   •   %s",
+		b.floors,
+		b.respawn and "<font color='#7dff8a'>Eaten? You respawn on the same floor</font>"
+			or "<font color='#ff6a5a'>Eaten = OUT for the run</font>"
+	)
+	cardStatus.Text = "Entering " .. b.name .. "..."
+	barFill.Size = UDim2.fromScale(0, 1)
+
+	setFade(true)
+	card.Visible = true
+	TweenService:Create(card, TweenInfo.new(0.4), { GroupTransparency = 0 }):Play()
+
+	-- rotate tips, starting at a random one
+	task.spawn(function()
+		local i = math.random(#TIPS)
+		while token == loadToken do
+			cardTip.Text = "TIP: " .. TIPS[i]
+			i = i % #TIPS + 1
+			task.wait(3.5)
+		end
+	end)
+	-- the building name flickers like a dying sign
+	task.spawn(function()
+		while token == loadToken do
+			task.wait(math.random() * 1.6 + 0.4)
+			for _ = 1, math.random(1, 3) do
+				cardName.TextTransparency = 0.75
+				task.wait(0.04 + math.random() * 0.06)
+				cardName.TextTransparency = 0
+				task.wait(0.04)
+			end
+		end
+		cardName.TextTransparency = 0
+	end)
+	-- safety net if the server never says "done"
+	task.delay(30, hideCard, token)
+end
+
+Remotes.Loading.OnClientEvent:Connect(function(kind, a, b)
+	if kind == "start" then
+		showCard(a)
+	elseif kind == "progress" then
+		TweenService:Create(barFill, TweenInfo.new(0.25), { Size = UDim2.fromScale(math.clamp(a, 0, 1), 1) }):Play()
+		cardStatus.Text = b or ""
+	elseif kind == "done" then
+		if card.Visible then
+			barFill.Size = UDim2.fromScale(1, 1)
+			Audio.oneShot2D(SoundService, Config.Sounds.Ding, 1.5, 4)
+			hideCard(loadToken)
+		else
+			setFade(false)
+		end
+	end
+end)
+
 ---------------------------------------------------------------- jumpscare
 
 local scare = make("Frame", {
@@ -557,6 +726,7 @@ local function applyZone(zone)
 		}):Play()
 		setAmbience(Config.Sounds.LobbyMusic, 0.35)
 		keypad.Visible = false
+		hideCard(loadToken)
 	end
 end
 Remotes.Zone.OnClientEvent:Connect(applyZone)

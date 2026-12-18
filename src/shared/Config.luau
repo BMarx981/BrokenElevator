@@ -30,6 +30,7 @@ Config.MaxTeam = 4
 Config.QueueCountdown = 15
 Config.FullTeamCountdown = 5
 Config.RespawnTime = 4
+Config.LoadingCardMinTime = 4.5 -- seconds the building loading card stays up at least
 
 -- Geometry (studs). Every floor uses the same plan; see FloorGen.
 Config.FloorHeight = 14 -- floor to ceiling
