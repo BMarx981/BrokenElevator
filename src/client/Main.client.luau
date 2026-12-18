@@ -1043,19 +1043,236 @@ local function backOut(x)
 	return 1 + (c1 + 1) * (x - 1) ^ 3 + c1 * (x - 1) ^ 2
 end
 
-local scaring = false
-Remotes.Jumpscare.OnClientEvent:Connect(function(_cause)
-	if scaring then
-		return
-	end
-	scaring = true
-	-- one roar stacked three ways: raw, a pitched-up screech and a sub rumble
-	local roar = Config.Sounds.ScaryRoar
-	Audio.oneShot2DFx(SoundService, roar, { volume = 4, distortion = 0.5, life = 6 })
-	Audio.oneShot2DFx(SoundService, roar, { volume = 2.5, speed = 1.6, distortion = 0.7, life = 4 })
-	Audio.oneShot2DFx(SoundService, roar, { volume = 4, speed = 0.5, distortion = 0.3, life = 10 })
-	rumble(1)
+---------------------------------------------------------------- 3D jumpscare
+-- The Blender monster (art/props/build_scare.py) lives in
+-- ReplicatedStorage.ElevatorScare. A copy stands far above the map; for the
+-- scare the camera is pointed at it, rushes into the mouth and the doors slam
+-- shut on it. If the model is missing, the 2D face plays.
+-- It is lit by Lighting.Ambient only: point lights this far from the
+-- character take longer than the whole scare to show up.
 
+local ContentProvider = game:GetService("ContentProvider")
+
+local STUD = 1 / 0.28 -- studs per metre the model was built in
+local STAGE_AT = CFrame.new(0, 4000, 0)
+
+local stage -- set up once, the first time the model is there
+
+local function findPart(model, name)
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") and d.Name == name then
+			return d
+		end
+	end
+	return nil
+end
+
+local function getStage()
+	if stage then
+		return stage
+	end
+	local src = ReplicatedStorage:FindFirstChild("ElevatorScare")
+	if not src then
+		return nil
+	end
+	local m = src:Clone()
+	m.Name = "ScareStage"
+	m:PivotTo(STAGE_AT)
+	for _, d in m:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+		end
+	end
+	local doorL, doorR, throat = findPart(m, "DoorL"), findPart(m, "DoorR"), findPart(m, "Throat")
+	if not (doorL and doorR and throat) then
+		warn("[BrokenElevator] ElevatorScare is missing DoorL/DoorR/Throat; using the 2D scare")
+		m:Destroy()
+		return nil
+	end
+	-- work out the monster's frame from its parts, so the import's pivot doesn't matter
+	local mid = (doorL.Position + doorR.Position) / 2
+	local side = (doorR.Position - doorL.Position) * Vector3.new(1, 0, 1)
+	local out = (mid - throat.Position) * Vector3.new(1, 0, 1)
+	side, out = side.Unit, out.Unit
+	local s = {
+		model = m,
+		mid = mid,
+		side = side,
+		out = out,
+		doorL = doorL,
+		doorR = doorR,
+		doorLShut = doorL.CFrame,
+		doorRShut = doorR.CFrame,
+		doorSlide = 0.67 * STUD, -- each door slides this far into the wall
+		needle = findPart(m, "Needle"),
+		tongue = findPart(m, "Tongue"),
+		pupils = findPart(m, "Pupils"),
+	}
+	s.needleBase = s.needle and s.needle.CFrame
+	s.tongueBase = s.tongue and s.tongue.CFrame
+	s.pupilsBase = s.pupils and s.pupils.CFrame
+	m.Parent = workspace
+	stage = s
+	-- fetch the textures now so they don't pop in during the scare
+	task.spawn(function()
+		pcall(ContentProvider.PreloadAsync, ContentProvider, { m })
+	end)
+	return s
+end
+
+-- the model can arrive after this script starts
+task.spawn(function()
+	if ReplicatedStorage:WaitForChild("ElevatorScare", 60) then
+		getStage()
+	end
+end)
+
+-- scare lighting: dark, foggy and contrasty (the place's own bloom makes the eyes glow)
+local scareFx = {
+	make("ColorCorrectionEffect", { Name = "ScareGrade", Enabled = false, Contrast = 0.25, Saturation = 0.1, TintColor = C(255, 235, 230) }, Lighting),
+}
+local SCARE_AMBIENT = C(150, 104, 92)
+local LIGHTING_KEYS = { "Ambient", "OutdoorAmbient", "Brightness", "FogColor", "FogStart", "FogEnd", "ExposureCompensation" }
+
+local function play3D(s)
+	local cam = workspace.CurrentCamera
+	local saved = {}
+	for _, k in LIGHTING_KEYS do
+		saved[k] = Lighting[k]
+	end
+	local savedCam = { type = cam.CameraType, fov = cam.FieldOfView }
+	Lighting.Ambient = SCARE_AMBIENT
+	Lighting.OutdoorAmbient = C(70, 46, 40)
+	Lighting.Brightness = 0
+	Lighting.FogColor = Color3.new(0, 0, 0)
+	Lighting.FogStart = 12
+	Lighting.FogEnd = 48
+	Lighting.ExposureCompensation = 0.5
+	for _, fx in scareFx do
+		fx.Enabled = true
+	end
+	cam.CameraType = Enum.CameraType.Scriptable
+
+	scare.BackgroundTransparency = 1
+	scare.Visible = true
+	face.Visible = false -- the 2D face and jaws belong to the fallback
+	topJaw.Visible = false
+	bottomJaw.Visible = false
+	flash.BackgroundColor3 = Color3.new(1, 1, 1)
+	flash.BackgroundTransparency = 0
+
+	local up = Vector3.yAxis
+	local CREEP_END, SLAM_AT, BITE_AT = 0.82, 0.96, 1.08
+	local doorOpen = function(k) -- 0 shut .. 1 open
+		s.doorL.CFrame = s.doorLShut + (-s.side) * s.doorSlide * k
+		s.doorR.CFrame = s.doorRShut + s.side * s.doorSlide * k
+	end
+	local t0 = os.clock()
+	local calmed = false
+	while true do
+		local t = os.clock() - t0
+		if t >= BITE_AT then
+			break
+		end
+		-- the doors burst open, then slam shut on you at the end
+		if t < 0.14 then
+			doorOpen(backOut(t / 0.14))
+		elseif t < SLAM_AT then
+			doorOpen(1 + 0.02 * math.sin(t * 50))
+		else
+			doorOpen(1 - ((t - SLAM_AT) / (BITE_AT - SLAM_AT)) ^ 2)
+		end
+		-- the camera creeps closer, then rushes right up to the doorway
+		local dist, h, fov, shake
+		if t < CREEP_END then
+			local k = t / CREEP_END
+			dist = 8.5 - 2.5 * k
+			h = 1.3 - 0.2 * k
+			fov = 70 + 10 * k
+			shake = if t < 0.3 then 1.4 else 0.5
+		else
+			local k = math.clamp((t - CREEP_END) / (SLAM_AT - CREEP_END), 0, 1) ^ 2
+			dist = 6 - 4.6 * k
+			h = 1.1 - 0.6 * k
+			fov = 80 + 12 * k
+			shake = 2.2
+		end
+		local eye = s.mid + s.out * dist + up * h
+		local target = s.mid - s.out * 3 + up * 0.3
+		local jitter = CFrame.Angles(math.rad(math.random(-10, 10) / 10 * shake), math.rad(math.random(-10, 10) / 10 * shake),
+			math.rad(math.random(-10, 10) / 10 * shake * 0.6))
+		cam.CFrame = CFrame.lookAt(eye, target) * jitter
+		cam.Focus = CFrame.new(s.mid) -- render detail centres on Focus, not the camera
+		cam.FieldOfView = fov
+		-- the dial needle thrashes, the eyes twitch, the tongue licks
+		if s.needle then
+			local a = math.sin(t * 31) * 1.3 + math.random(-10, 10) / 40
+			local p = s.needleBase.Position
+			s.needle.CFrame = CFrame.new(p) * CFrame.fromAxisAngle(s.out, a) * (s.needleBase - p)
+		end
+		if s.pupils then
+			s.pupils.CFrame = s.pupilsBase + s.side * math.random(-10, 10) / 100 + up * math.random(-6, 6) / 100
+		end
+		if s.tongue then
+			local hinge = s.tongueBase.Position - s.out * 1.75 * STUD -- its root, back in the throat
+			local a = 0.07 * math.sin(t * 9)
+			s.tongue.CFrame = CFrame.new(hinge) * CFrame.fromAxisAngle(s.side, a) * (s.tongueBase - hinge)
+		end
+		-- the light buzzes and now and then nearly dies
+		local k = if math.random() < 0.06 then 0.3 else 0.85 + math.random() * 0.3
+		Lighting.Ambient = SCARE_AMBIENT:Lerp(Color3.new(0, 0, 0), 1 - math.min(k, 1))
+		-- odd torn frames, like a broken camera feed
+		local glitch = math.random() < 0.07
+		for _, bar in tears do
+			bar.Visible = glitch and math.random() < 0.7
+			if bar.Visible then
+				bar.Position = UDim2.fromScale(0, math.random())
+				bar.Size = UDim2.fromScale(1, 0.01 + math.random() * 0.04)
+				bar.BackgroundColor3 = TEAR_COLORS[math.random(#TEAR_COLORS)]
+			end
+		end
+		flash.BackgroundTransparency = math.clamp(t / 0.16, 0, 1)
+		if not calmed and t > 0.3 then
+			calmed = true
+			rumble(0.45)
+		end
+		RunService.RenderStepped:Wait()
+	end
+
+	-- the bite: black, then put the world back behind it
+	scare.BackgroundColor3 = Color3.new(0, 0, 0)
+	scare.BackgroundTransparency = 0
+	for _, bar in tears do
+		bar.Visible = false
+	end
+	doorOpen(0)
+	if s.needle then
+		s.needle.CFrame = s.needleBase
+	end
+	if s.pupils then
+		s.pupils.CFrame = s.pupilsBase
+	end
+	if s.tongue then
+		s.tongue.CFrame = s.tongueBase
+	end
+	for _, fx in scareFx do
+		fx.Enabled = false
+	end
+	for k, v in saved do
+		Lighting[k] = v
+	end
+	cam.FieldOfView = savedCam.fov
+	cam.CameraType = if savedCam.type == Enum.CameraType.Scriptable then Enum.CameraType.Custom else savedCam.type
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if hum then
+		cam.CameraSubject = hum
+	end
+end
+
+local function play2D()
 	scare.BackgroundColor3 = SCARE_RED
 	scare.BackgroundTransparency = 0
 	scare.Visible = true
@@ -1064,7 +1281,6 @@ Remotes.Jumpscare.OnClientEvent:Connect(function(_cause)
 	bottomJaw.Visible = true
 	topJaw.Position = UDim2.fromScale(0, TOP_OPEN)
 	bottomJaw.Position = UDim2.fromScale(0, BOTTOM_OPEN)
-	eatenText.Visible = false
 	flash.BackgroundColor3 = Color3.new(1, 1, 1)
 	flash.BackgroundTransparency = 0
 
@@ -1122,17 +1338,11 @@ Remotes.Jumpscare.OnClientEvent:Connect(function(_cause)
 		RunService.RenderStepped:Wait()
 	end
 
-	-- CHOMP
 	for _, bar in tears do
 		bar.Visible = false
 	end
 	face.Visible = false
 	scare.BackgroundColor3 = Color3.new(0, 0, 0)
-	Audio.oneShot2DFx(SoundService, Config.Sounds.ScaryRoar, { volume = 5, speed = 0.35, distortion = 0.85, life = 8 })
-	rumble(1)
-	flash.BackgroundColor3 = C(170, 0, 0)
-	flash.BackgroundTransparency = 0.25
-	TweenService:Create(flash, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
 	local t1 = os.clock()
 	while os.clock() - t1 < 0.16 do
 		local ox = math.random(-22, 22)
@@ -1142,6 +1352,46 @@ Remotes.Jumpscare.OnClientEvent:Connect(function(_cause)
 	end
 	topJaw.Visible = false
 	bottomJaw.Visible = false
+end
+
+local scaring = false
+Remotes.Jumpscare.OnClientEvent:Connect(function(_cause)
+	if scaring then
+		return
+	end
+	scaring = true
+	-- one roar stacked three ways: raw, a pitched-up screech and a sub rumble
+	local roar = Config.Sounds.ScaryRoar
+	Audio.oneShot2DFx(SoundService, roar, { volume = 4, distortion = 0.5, life = 6 })
+	Audio.oneShot2DFx(SoundService, roar, { volume = 2.5, speed = 1.6, distortion = 0.7, life = 4 })
+	Audio.oneShot2DFx(SoundService, roar, { volume = 4, speed = 0.5, distortion = 0.3, life = 10 })
+	rumble(1)
+	eatenText.Visible = false
+
+	local s = getStage()
+	local ok, err = pcall(function()
+		if s then
+			play3D(s)
+		else
+			play2D()
+		end
+	end)
+	if not ok then
+		warn("[BrokenElevator] jumpscare failed: " .. tostring(err))
+		local cam = workspace.CurrentCamera
+		cam.CameraType = Enum.CameraType.Custom
+		cam.FieldOfView = 70
+	end
+
+	-- CHOMP
+	scare.Visible = true
+	scare.BackgroundColor3 = Color3.new(0, 0, 0)
+	scare.BackgroundTransparency = 0
+	Audio.oneShot2DFx(SoundService, Config.Sounds.ScaryRoar, { volume = 5, speed = 0.35, distortion = 0.85, life = 8 })
+	rumble(1)
+	flash.BackgroundColor3 = C(170, 0, 0)
+	flash.BackgroundTransparency = 0.25
+	TweenService:Create(flash, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
 
 	-- a beat of black, then the words slam in
 	task.wait(0.3)

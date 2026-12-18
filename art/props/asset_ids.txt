@@ -12,3 +12,4 @@ SmashedVendingMachine 123695632287852
 DeadPlant 85429784957366
 TornSofa 131634908318169
 BrokenLightFixture 113834089268093
+ElevatorScare 116410652557101 (jumpscare monster, art/props/build_scare.py, uploaded 2026-12-18)
