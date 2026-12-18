@@ -69,8 +69,27 @@ local hudTitle = text(hud, { Size = UDim2.new(1, -38, 0, 22), TextXAlignment = E
 local hudFloor = text(hud, { Position = UDim2.new(0, 0, 0, 24), Size = UDim2.new(1, 0, 0, 28), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBlack })
 local hudObjective = text(hud, { Position = UDim2.new(0, 0, 0, 54), Size = UDim2.new(1, 0, 0, 44), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextScaled = false, TextSize = 17, Font = Enum.Font.GothamMedium })
 local hudHint = text(hud, { Position = UDim2.new(0, 0, 0, 100), Size = UDim2.new(1, 0, 0, 18), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C(255, 200, 90), TextScaled = false, TextSize = 14, Font = Enum.Font.GothamMedium })
-local hudItems = text(hud, { Position = UDim2.new(0, 0, 0, 122), Size = UDim2.new(1, 0, 0, 20), TextXAlignment = Enum.TextXAlignment.Left, TextScaled = false, TextSize = 15, TextColor3 = C(200, 230, 255) })
-local hudTeam = text(hud, { Position = UDim2.new(0, 0, 0, 146), Size = UDim2.new(1, 0, 0, 40), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextScaled = false, TextSize = 13, TextColor3 = C(190, 190, 190), Font = Enum.Font.Gotham })
+-- glow behind the objective when it changes
+local objectiveFlash = make("Frame", {
+	Position = UDim2.new(0, -6, 0, 52),
+	Size = UDim2.new(1, 12, 0, 46),
+	BackgroundColor3 = C(255, 190, 70),
+	BackgroundTransparency = 1,
+	ZIndex = 0,
+}, hud)
+corner(objectiveFlash, 6)
+local hudItems = make("Frame", {
+	Name = "Items",
+	Position = UDim2.new(0, 0, 0, 122),
+	Size = UDim2.new(1, 0, 0, 34),
+	BackgroundTransparency = 1,
+}, hud)
+make("UIListLayout", {
+	FillDirection = Enum.FillDirection.Horizontal,
+	Padding = UDim.new(0, 6),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+	VerticalAlignment = Enum.VerticalAlignment.Center,
+}, hudItems)
 local hudToggle = make("TextButton", {
 	Name = "Collapse",
 	AnchorPoint = Vector2.new(1, 0),
@@ -85,19 +104,205 @@ local hudToggle = make("TextButton", {
 }, hud)
 corner(hudToggle, 8)
 
--- full: everything. compact (touch): no call hint or team line, so it covers
--- less of a phone screen. collapsed: just the building and floor.
+-- full: everything. compact (touch): no call hint, so it covers less of a
+-- phone screen. collapsed: just the building and floor.
 local hudCompact, hudCollapsed = false, false
 local function layoutHud()
 	local showBody = not hudCollapsed
 	hudObjective.Visible = showBody
 	hudItems.Visible = showBody
 	hudHint.Visible = showBody and not hudCompact
-	hudTeam.Visible = showBody and not hudCompact
 	hudItems.Position = UDim2.new(0, 0, 0, hudCompact and 100 or 122)
-	local h = hudCollapsed and 62 or (hudCompact and 130 or 196)
+	local h = hudCollapsed and 62 or (hudCompact and 142 or 166)
 	hud.Size = UDim2.new(0, 380, 0, h)
 	hudToggle.Text = hudCollapsed and "+" or "–"
+end
+
+---------------------------------------------------------------- HUD item icons
+
+-- Each item is a little 3D model in a ViewportFrame: grey while you don't have
+-- it, full colour (with a spin and a pop) the moment you do.
+local ICON = 34
+local CAM_DIST = 7.5
+
+local function iconPart(model, size, cf, color, material, shape)
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.Size = size
+	p.CFrame = cf
+	p.Color = color
+	p.Material = material or Enum.Material.Metal
+	if shape then
+		p.Shape = shape
+	end
+	p.Parent = model
+	return p
+end
+
+local function at(x, y, deg)
+	return CFrame.new(x, y, 0) * CFrame.Angles(0, 0, math.rad(deg or 0))
+end
+
+local ICON_BUILDERS = {
+	crowbar = function(m)
+		local red = C(190, 30, 30)
+		iconPart(m, Vector3.new(3.2, 0.24, 0.24), at(0, 0, 35), red)
+		iconPart(m, Vector3.new(0.8, 0.24, 0.24), at(-1.64, -0.69, 145), red) -- the claw
+		iconPart(m, Vector3.new(0.5, 0.14, 0.3), at(1.5, 0.97, 15), C(160, 160, 165)) -- flat tip
+	end,
+	key = function(m)
+		local gold = C(235, 185, 60)
+		local tilt = CFrame.Angles(0, 0, math.rad(30))
+		local cyl = CFrame.Angles(0, math.rad(90), 0)
+		iconPart(m, Vector3.new(0.2, 1.15, 1.15), tilt * CFrame.new(-1, 0, 0) * cyl, gold, nil, Enum.PartType.Cylinder)
+		iconPart(m, Vector3.new(0.22, 0.45, 0.45), tilt * CFrame.new(-1, 0, 0.02) * cyl, C(28, 24, 22), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+		iconPart(m, Vector3.new(2, 0.26, 0.2), tilt * CFrame.new(0.45, 0, 0), gold)
+		iconPart(m, Vector3.new(0.22, 0.42, 0.2), tilt * CFrame.new(1.0, -0.3, 0), gold)
+		iconPart(m, Vector3.new(0.22, 0.3, 0.2), tilt * CFrame.new(1.35, -0.24, 0), gold)
+	end,
+	fuse = function(m)
+		local tilt = CFrame.Angles(0, 0, math.rad(30))
+		local glass = iconPart(m, Vector3.new(1.6, 0.75, 0.75), tilt, C(215, 230, 235), Enum.Material.Glass, Enum.PartType.Cylinder)
+		glass.Transparency = 0.35
+		iconPart(m, Vector3.new(1.6, 0.08, 0.08), tilt, C(255, 140, 40), Enum.Material.Neon)
+		for _, x in { -0.95, 0.95 } do
+			iconPart(m, Vector3.new(0.35, 0.82, 0.82), tilt * CFrame.new(x, 0, 0), C(175, 175, 180), nil, Enum.PartType.Cylinder)
+		end
+	end,
+}
+
+local function makeChip(kind, order, extraWidth, accent)
+	local chip = make("Frame", {
+		Name = kind,
+		Size = UDim2.fromOffset(ICON + (extraWidth or 0), ICON),
+		BackgroundColor3 = C(30, 25, 22),
+		LayoutOrder = order,
+		Visible = false,
+	}, hudItems)
+	corner(chip, 8)
+	local stroke = make("UIStroke", { Color = C(80, 70, 64), Thickness = 1.5 }, chip)
+	local scale = make("UIScale", {}, chip)
+	local c = { frame = chip, stroke = stroke, scale = scale, accent = accent, have = false }
+	if ICON_BUILDERS[kind] then
+		local vf = make("ViewportFrame", {
+			Size = UDim2.fromOffset(ICON, ICON),
+			BackgroundTransparency = 1,
+			Ambient = C(150, 145, 140),
+			LightColor = C(255, 245, 230),
+			LightDirection = Vector3.new(-1, -1, -1),
+		}, chip)
+		local model = Instance.new("Model")
+		ICON_BUILDERS[kind](model)
+		model.Parent = vf
+		local cam = Instance.new("Camera")
+		cam.FieldOfView = 30
+		cam.CFrame = CFrame.new(0, 0, CAM_DIST)
+		cam.Parent = vf
+		vf.CurrentCamera = cam
+		c.viewport, c.cam = vf, cam
+	end
+	return c
+end
+
+local chips = {
+	crowbar = makeChip("crowbar", 1, 0, C(120, 255, 140)),
+	key = makeChip("key", 2, 0, C(255, 210, 74)),
+	fuse = makeChip("fuse", 3, 40, C(255, 150, 50)),
+	code = makeChip("code", 4, 62, C(90, 255, 120)),
+}
+local fuseCount = text(chips.fuse.frame, {
+	Position = UDim2.fromOffset(ICON, 0),
+	Size = UDim2.new(1, -ICON - 4, 1, 0),
+	Font = Enum.Font.GothamBlack,
+	TextColor3 = C(200, 190, 180),
+	TextScaled = false,
+	TextSize = 15,
+})
+local codeLcd = text(chips.code.frame, {
+	Position = UDim2.fromOffset(4, 4),
+	Size = UDim2.new(1, -8, 1, -8),
+	BackgroundTransparency = 0,
+	BackgroundColor3 = C(8, 20, 10),
+	TextColor3 = C(90, 255, 120),
+	Font = Enum.Font.Arcade,
+})
+corner(codeLcd, 5)
+
+local function popChip(c)
+	c.scale.Scale = 1.5
+	TweenService:Create(c.scale, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	if c.cam then
+		task.spawn(function()
+			local t0 = os.clock()
+			while os.clock() - t0 < 0.6 do
+				local a = (os.clock() - t0) / 0.6 * math.pi * 2
+				c.cam.CFrame = CFrame.Angles(0, a, 0) * CFrame.new(0, 0, CAM_DIST)
+				RunService.RenderStepped:Wait()
+			end
+			c.cam.CFrame = CFrame.new(0, 0, CAM_DIST)
+		end)
+	end
+end
+
+-- have: show it in colour. Pops when it turns on, unless this is a fresh floor.
+local function setChip(c, shown, have, pop)
+	c.frame.Visible = shown
+	if not shown then
+		c.have = false
+		return
+	end
+	if c.viewport then
+		c.viewport.ImageColor3 = have and Color3.new(1, 1, 1) or C(150, 150, 150)
+		c.viewport.ImageTransparency = have and 0 or 0.25
+	end
+	c.stroke.Color = have and c.accent or C(80, 70, 64)
+	if have and not c.have and pop then
+		popChip(c)
+	end
+	c.have = have
+end
+
+local lastFloorKey, lastFuses, lastCode = nil, 0, ""
+local function updateItems(data)
+	-- a new floor (or building) starts its items from scratch, without pops
+	local floorKey = data.building .. "#" .. data.floor
+	local pop = floorKey == lastFloorKey
+	lastFloorKey = floorKey
+
+	setChip(chips.crowbar, data.crowbar ~= nil, data.crowbar == true, pop)
+	setChip(chips.key, data.key ~= nil, data.key == true, pop)
+
+	local found, needed = 0, 0
+	if data.fuses then
+		found, needed = string.match(data.fuses, "(%d+)/(%d+)")
+		found, needed = tonumber(found) or 0, tonumber(needed) or 0
+	end
+	local hadFuse = chips.fuse.have
+	setChip(chips.fuse, data.fuses ~= nil, found > 0, pop)
+	if data.fuses then
+		fuseCount.Text = string.format("%d/%d", found, needed)
+		fuseCount.TextColor3 = (found >= needed and needed > 0) and chips.fuse.accent or C(200, 190, 180)
+		if pop and hadFuse and found > lastFuses then
+			popChip(chips.fuse) -- every later fuse pops too, not just the first
+		end
+	end
+	lastFuses = found
+
+	local code = data.code or ""
+	local hadDigit = chips.code.have
+	setChip(chips.code, data.code ~= nil, code:find("%d") ~= nil, pop)
+	codeLcd.Text = code
+	if pop and hadDigit and code ~= lastCode then
+		popChip(chips.code) -- a new digit found
+	end
+	lastCode = code
+end
+
+local function flashObjective()
+	objectiveFlash.BackgroundTransparency = 0.55
+	TweenService:Create(objectiveFlash, TweenInfo.new(1.4, Enum.EasingStyle.Quad), { BackgroundTransparency = 1 }):Play()
+	hudObjective.TextColor3 = C(255, 215, 120)
+	TweenService:Create(hudObjective, TweenInfo.new(1.4, Enum.EasingStyle.Quad), { TextColor3 = Color3.new(1, 1, 1) }):Play()
 end
 
 Remotes.Hud.OnClientEvent:Connect(function(data)
@@ -108,27 +313,13 @@ Remotes.Hud.OnClientEvent:Connect(function(data)
 	hud.Visible = true
 	hudTitle.Text = string.format("%s  %s%s", data.building:upper(), string.rep("★", data.stars), string.rep("☆", 5 - data.stars))
 	hudFloor.Text = string.format("FLOOR %d / %d", data.floor, data.floors)
-	hudObjective.Text = data.objective or ""
+	local objective = data.objective or ""
+	if objective ~= hudObjective.Text and hudObjective.Text ~= "" and objective ~= "" then
+		flashObjective()
+	end
+	hudObjective.Text = objective
 	hudHint.Text = data.callHint or ""
-	local items = {}
-	if data.crowbar ~= nil then
-		table.insert(items, data.crowbar and "<font color='#7dff8a'>Crowbar ✔</font>" or "Crowbar ✖")
-	end
-	if data.key ~= nil then
-		table.insert(items, data.key and "<font color='#ffd24a'>Key ✔</font>" or "Key ✖")
-	end
-	if data.fuses then
-		table.insert(items, "Fuses " .. data.fuses)
-	end
-	if data.code then
-		table.insert(items, "Code  " .. data.code)
-	end
-	hudItems.Text = table.concat(items, "   |   ")
-	local team = {}
-	for _, m in data.team or {} do
-		table.insert(team, m.name .. ": " .. m.status)
-	end
-	hudTeam.Text = table.concat(team, "    ")
+	updateItems(data)
 end)
 
 ---------------------------------------------------------------- notifications
@@ -1043,7 +1234,7 @@ local climb = make("Frame", {
 	Position = UDim2.new(1, -14, 0.5, 0),
 	Size = UDim2.fromOffset(104, 100),
 	BackgroundColor3 = C(12, 10, 10),
-	BackgroundTransparency = 0.12,
+	BackgroundTransparency = 0, -- bright (HDR) wall signs shine through any transparency
 	Visible = false,
 }, gui)
 corner(climb, 10)

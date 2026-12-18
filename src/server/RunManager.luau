@@ -107,7 +107,9 @@ function Run:hudFor(player)
 		if pz then
 			data.code = pz.type == "code" and Puzzles.codeDisplay(pz) or nil
 			data.fuses = pz.type == "fuses" and (pz.fusesFound .. "/" .. pz.fusesNeeded) or nil
-			data.key = pz.type == "key" and pz.hasKey or nil
+			if pz.type == "key" then
+				data.key = pz.hasKey == true -- (`and pz.hasKey or nil` turned false into nil)
+			end
 			data.crowbar = pz.hasCrowbar
 		end
 	end
