@@ -146,8 +146,8 @@ local toastOrder = 0
 local function toast(msg, color)
 	toastOrder += 1
 	local f = make("Frame", {
-		-- narrow (phone) toasts get room for two lines
-		Size = UDim2.new(1, 0, 0, toasts.AbsoluteSize.X < 500 and 52 or 40),
+		-- narrow (phone) toasts get room for two or three lines
+		Size = UDim2.new(1, 0, 0, toasts.AbsoluteSize.X < 320 and 64 or (toasts.AbsoluteSize.X < 500 and 52 or 40)),
 		BackgroundColor3 = C(14, 12, 12),
 		BackgroundTransparency = 0.2,
 		LayoutOrder = toastOrder,
@@ -1025,6 +1025,152 @@ Remotes.RunEnd.OnClientEvent:Connect(function(data)
 	end)
 end)
 
+---------------------------------------------------------------- climb tracker
+
+-- A thin shaft on the right edge: one row per floor (R = roof at the top) with
+-- each teammate's avatar head on the floor they're on.
+local ROW_H, HEAD, HEAD_STEP, LABEL_W = 24, 20, 14, 18
+local STATE_RING = {
+	alive = C(230, 220, 210),
+	dead = C(255, 70, 60),
+	out = C(110, 100, 100),
+	escaped = C(90, 255, 120),
+}
+
+local climb = make("Frame", {
+	Name = "Climb",
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(1, -14, 0.5, 0),
+	Size = UDim2.fromOffset(104, 100),
+	BackgroundColor3 = C(12, 10, 10),
+	BackgroundTransparency = 0.12,
+	Visible = false,
+}, gui)
+corner(climb, 10)
+make("UIStroke", { Color = C(120, 30, 30), Thickness = 1.5, Transparency = 0.3 }, climb)
+local climbRows = make("Frame", {
+	Position = UDim2.fromOffset(8, 6),
+	Size = UDim2.new(1, -16, 1, -12),
+	BackgroundTransparency = 1,
+}, climb)
+local shaftLine = make("Frame", {
+	BackgroundColor3 = C(70, 56, 46),
+	BorderSizePixel = 0,
+}, climbRows)
+
+local refitScreen -- set once the screen-fit code below exists
+local climbFloors = 0
+local rowLabels = {}
+local heads = {} -- userId -> { frame, ring, image, cross }
+
+local function rowY(floorNum)
+	return (climbFloors + 1 - floorNum) * ROW_H
+end
+
+local function buildRows(floors)
+	climbFloors = floors
+	for _, l in rowLabels do
+		l:Destroy()
+	end
+	table.clear(rowLabels)
+	for n = 1, floors + 1 do
+		rowLabels[n] = text(climbRows, {
+			Position = UDim2.fromOffset(0, rowY(n) + 4),
+			Size = UDim2.fromOffset(LABEL_W, ROW_H - 8),
+			Text = n > floors and "R" or tostring(n),
+			Font = Enum.Font.GothamBlack,
+			TextColor3 = n > floors and C(90, 255, 120) or C(150, 135, 120),
+		})
+	end
+	local lineX = LABEL_W + 4 + HEAD / 2
+	shaftLine.Position = UDim2.fromOffset(lineX - 1, ROW_H / 2)
+	shaftLine.Size = UDim2.fromOffset(2, floors * ROW_H)
+	climb.Size = UDim2.fromOffset(104, (floors + 1) * ROW_H + 12)
+	if refitScreen then
+		refitScreen()
+	end
+end
+
+local function makeHead(m)
+	local f = make("Frame", {
+		Size = UDim2.fromOffset(HEAD, HEAD),
+		BackgroundColor3 = C(40, 34, 30),
+	}, climbRows)
+	corner(f, HEAD)
+	local ring = make("UIStroke", { Thickness = 1.5 }, f)
+	local img = make("ImageLabel", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Image = string.format("rbxthumb://type=AvatarHeadShot&id=%d&w=48&h=48", m.userId),
+	}, f)
+	corner(img, HEAD)
+	local cross = text(f, {
+		Size = UDim2.fromScale(1, 1),
+		Text = "✖",
+		TextColor3 = C(255, 70, 60),
+		Font = Enum.Font.GothamBlack,
+		Visible = false,
+		ZIndex = 3,
+	})
+	return { frame = f, ring = ring, image = img, cross = cross, floor = m.floor }
+end
+
+local function updateClimb(data)
+	if not data then
+		climb.Visible = false
+		return
+	end
+	if data.floors ~= climbFloors then
+		buildRows(data.floors)
+	end
+	climb.Visible = true
+
+	-- stable order so heads don't swap places on every update
+	local team = table.clone(data.team or {})
+	table.sort(team, function(a, b)
+		return (a.userId or 0) < (b.userId or 0)
+	end)
+	local perRow, seen, myFloor = {}, {}, nil
+	for _, m in team do
+		if m.userId and m.floor then
+			seen[m.userId] = true
+			local h = heads[m.userId]
+			if not h then
+				h = makeHead(m)
+				heads[m.userId] = h
+				h.frame.Position = UDim2.fromOffset(0, rowY(m.floor) + (ROW_H - HEAD) / 2)
+			end
+			local col = perRow[m.floor] or 0
+			perRow[m.floor] = col + 1
+			local isMe = m.userId == player.UserId
+			if isMe then
+				myFloor = m.floor
+			end
+			local target = UDim2.fromOffset(LABEL_W + 4 + col * HEAD_STEP, rowY(m.floor) + (ROW_H - HEAD) / 2)
+			if h.frame.Position ~= target then
+				TweenService:Create(h.frame, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = target }):Play()
+			end
+			h.ring.Color = isMe and m.state == "alive" and AMBER or STATE_RING[m.state] or STATE_RING.alive
+			h.ring.Thickness = isMe and 2.5 or 1.5
+			h.frame.ZIndex = isMe and 2 or 1
+			h.image.ZIndex = h.frame.ZIndex
+			h.image.ImageTransparency = (m.state == "dead" or m.state == "out") and 0.55 or 0
+			h.image.ImageColor3 = m.state == "out" and C(120, 120, 120) or Color3.new(1, 1, 1)
+			h.cross.Visible = m.state == "out"
+		end
+	end
+	for id, h in heads do
+		if not seen[id] then
+			h.frame:Destroy()
+			heads[id] = nil
+		end
+	end
+	for n, l in rowLabels do
+		l.TextColor3 = n == myFloor and AMBER or (n > climbFloors and C(90, 255, 120) or C(150, 135, 120))
+	end
+end
+Remotes.Hud.OnClientEvent:Connect(updateClimb)
+
 ---------------------------------------------------------------- fitting the screen (phones)
 
 -- Panels built at fixed pixel sizes shrink with a UIScale so they always fit;
@@ -1034,6 +1180,7 @@ local keypadScale = make("UIScale", {}, keypad)
 local resultsScale = make("UIScale", {}, results)
 local markerScale = make("UIScale", {}, ventMarker)
 local rideScale = make("UIScale", {}, ridePanel)
+local climbScale = make("UIScale", {}, climb)
 
 -- largest scale (up to 1) at which a w x h box fits in the given share of the screen
 local function fit(vp, w, h, shareW, shareH)
@@ -1066,26 +1213,36 @@ local function applyScreenFit()
 	markerScale.Scale = small and 0.8 or 1
 	rideScale.Scale = fit(vp, 380, 190, 0.9, 0.6)
 
-	-- toasts stay clear of the HUD: centred when there's room beside it, in the
-	-- space to its right on landscape phones, and below it on portrait phones
+	-- the climb tracker sits top right; on portrait screens the HUD is too wide
+	-- to share the top, so the tracker drops below it
 	local hudRight = 14 + 380 * hudScale.Scale + 14
-	local centredW = math.min(vp.X * 0.5, (vp.X / 2 - hudRight) * 2)
-	local besideW = vp.X - hudRight - 14
+	local hudBottom = 64 + hud.Size.Y.Offset * hudScale.Scale
+	climbScale.Scale = math.max(0.7, fit(vp, 104, climb.Size.Y.Offset, 0.2, 0.55))
+	local climbW = 104 * climbScale.Scale
+	local portrait = vp.Y > vp.X
+	climb.AnchorPoint = Vector2.new(1, 0)
+	climb.Position = UDim2.new(1, -14, 0, portrait and hudBottom + 8 or 64)
+	local rightReserve = climbW + 28 -- tracker plus its margins
+
+	-- toasts stay clear of both: centred when there's room, between the HUD and
+	-- the tracker on landscape phones, and below the HUD on portrait phones
+	local centredW = math.min(vp.X * 0.5, (vp.X / 2 - math.max(hudRight, rightReserve)) * 2)
+	local besideW = vp.X - hudRight - rightReserve
 	if centredW >= 360 then
 		toasts.AnchorPoint = Vector2.new(0.5, 0)
 		toasts.Position = UDim2.new(0.5, 0, 0, 70)
 		toasts.Size = UDim2.new(0, centredW, 0.4, 0)
-	elseif besideW >= 300 then
+	elseif besideW >= 260 then
 		toasts.AnchorPoint = Vector2.new(1, 0)
-		toasts.Position = UDim2.new(1, -14, 0, 64)
+		toasts.Position = UDim2.new(1, -rightReserve, 0, 64)
 		toasts.Size = UDim2.new(0, besideW, 0.5, 0)
 	else
-		local hudBottom = 64 + hud.Size.Y.Offset * hudScale.Scale
-		toasts.AnchorPoint = Vector2.new(0.5, 0)
-		toasts.Position = UDim2.new(0.5, 0, 0, hudBottom + 8)
-		toasts.Size = UDim2.new(1, -28, 0.4, 0)
+		toasts.AnchorPoint = Vector2.new(0, 0)
+		toasts.Position = UDim2.new(0, 14, 0, hudBottom + 8)
+		toasts.Size = UDim2.new(1, -(14 + rightReserve), 0.4, 0)
 	end
 end
+refitScreen = applyScreenFit
 
 local cameraConn
 local function watchCamera()

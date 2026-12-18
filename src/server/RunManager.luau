@@ -77,7 +77,15 @@ function Run:hudFor(player)
 	local team = {}
 	for p, s in self.players do
 		local status = s.escaped and "ESCAPED" or (s.out and "EATEN") or (not s.alive and "eaten...") or ("Floor " .. (s.floor + 1))
-		table.insert(team, { name = p.DisplayName, status = status })
+		-- floor is 1-based and floors + 1 is the roof; state drives the climb tracker
+		local state = s.escaped and "escaped" or (s.out and "out") or (not s.alive and "dead") or "alive"
+		table.insert(team, {
+			name = p.DisplayName,
+			status = status,
+			userId = p.UserId,
+			floor = s.escaped and cfg.floors + 1 or math.min(s.floor + 1, cfg.floors + 1),
+			state = state,
+		})
 	end
 	local data = {
 		building = cfg.name,
