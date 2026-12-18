@@ -374,6 +374,207 @@ Remotes.Loading.OnClientEvent:Connect(function(kind, a, b)
 	end
 end)
 
+---------------------------------------------------------------- elevator ride
+
+-- An old brass floor indicator: a row of floor lamps and a big amber number.
+-- The lamp moves up one floor, with a jolt halfway, while elevator music plays.
+local AMBER = C(255, 170, 60)
+local LAMP_OFF = C(52, 42, 32)
+
+local ridePanel = make("CanvasGroup", {
+	Name = "RidePanel",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(380, 190),
+	BackgroundColor3 = C(26, 21, 16),
+	GroupTransparency = 1,
+	Visible = false,
+	ZIndex = 52,
+}, gui)
+corner(ridePanel, 16)
+make("UIStroke", { Color = C(170, 136, 62), Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, ridePanel)
+local lampRow = make("Frame", {
+	Position = UDim2.new(0, 0, 0, 16),
+	Size = UDim2.new(1, 0, 0, 30),
+	BackgroundTransparency = 1,
+}, ridePanel)
+make("UIListLayout", {
+	FillDirection = Enum.FillDirection.Horizontal,
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	Padding = UDim.new(0, 8),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, lampRow)
+local rideArrow = text(ridePanel, {
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(0.5, -58, 0, 102),
+	Size = UDim2.fromOffset(52, 52),
+	Text = "▲",
+	TextColor3 = AMBER,
+	Font = Enum.Font.GothamBlack,
+})
+local rideNumber = text(ridePanel, {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 0, 102),
+	Size = UDim2.fromOffset(130, 90),
+	TextColor3 = AMBER,
+	Font = Enum.Font.Arcade,
+})
+local rideCaption = text(ridePanel, {
+	Position = UDim2.new(0, 0, 0, 150),
+	Size = UDim2.new(1, 0, 0, 24),
+	TextColor3 = C(170, 155, 130),
+	Font = Enum.Font.GothamBold,
+})
+
+local function floorLabel(n, floors)
+	return n > floors and "R" or tostring(n)
+end
+
+local lamps = {}
+local function setLamp(n, lit)
+	local l = lamps[n]
+	if l then
+		l.BackgroundColor3 = lit and AMBER or LAMP_OFF
+		l.TextColor3 = lit and C(40, 24, 8) or C(120, 100, 72)
+	end
+end
+
+local rideToken = 0
+local rideSounds = {}
+local rideTo, rideFloors = 0, 0
+
+local function stopRideSounds()
+	for _, s in rideSounds do
+		TweenService:Create(s, TweenInfo.new(0.6), { Volume = 0 }):Play()
+		task.delay(0.7, function()
+			s:Destroy()
+		end)
+	end
+	table.clear(rideSounds)
+end
+
+-- a short thud of the camera as the car settles
+local function arrivalThud()
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if not hum then
+		return
+	end
+	task.spawn(function()
+		local t0 = os.clock()
+		while os.clock() - t0 < 0.45 do
+			local k = 1 - (os.clock() - t0) / 0.45
+			hum.CameraOffset = Vector3.new(math.random(-10, 10) / 100 * k, math.random(-25, 5) / 100 * k, 0)
+			RunService.RenderStepped:Wait()
+		end
+		hum.CameraOffset = Vector3.zero
+	end)
+end
+
+local function endRide(token)
+	if token ~= rideToken or not ridePanel.Visible then
+		return
+	end
+	rideToken += 1
+	local doneToken = rideToken
+	stopRideSounds()
+	TweenService:Create(ridePanel, TweenInfo.new(0.4), { GroupTransparency = 1 }):Play()
+	setFade(false)
+	if rideTo > rideFloors then
+		-- the roof has no elevator doors to ding, so ding here
+		Audio.oneShot2D(SoundService, Config.Sounds.Ding, 2, 4)
+	end
+	arrivalThud()
+	task.delay(0.45, function()
+		if rideToken == doneToken then
+			ridePanel.Visible = false
+			ridePanel.Position = UDim2.fromScale(0.5, 0.5)
+		end
+	end)
+end
+
+local function startRide(from, to, floors)
+	rideToken += 1
+	local token = rideToken
+	rideTo, rideFloors = to, floors
+
+	for _, l in lamps do
+		l:Destroy()
+	end
+	table.clear(lamps)
+	for n = 1, floors + 1 do
+		local l = text(lampRow, {
+			Size = UDim2.fromOffset(30, 30),
+			BackgroundTransparency = 0,
+			Text = floorLabel(n, floors),
+			Font = Enum.Font.GothamBlack,
+			LayoutOrder = n,
+		})
+		corner(l, 15)
+		lamps[n] = l
+		setLamp(n, n == from)
+	end
+	rideNumber.Text = floorLabel(from, floors)
+	rideCaption.Text = to > floors and "TO THE ROOF..." or "GOING UP..."
+
+	stopRideSounds()
+	local music = Audio.make2D(SoundService, Config.Sounds.ElevatorMusic, 0.3, true)
+	local rumble = Audio.make2D(SoundService, Config.Sounds.ShaftRumble, 0.35, true)
+	music:Play()
+	rumble:Play()
+	rideSounds = { music, rumble }
+
+	setFade(true)
+	ridePanel.Visible = true
+	TweenService:Create(ridePanel, TweenInfo.new(0.3), { GroupTransparency = 0 }):Play()
+
+	task.spawn(function()
+		local t0 = os.clock()
+		local jolted, moved = false, false
+		while token == rideToken do
+			local t = os.clock() - t0
+			-- the jolt: a hard shake and the lamps cut out for a moment
+			local shake = (t > 0.9 and t < 1.2) and 8 or 2
+			ridePanel.Position = UDim2.new(0.5, math.random(-shake, shake), 0.5, math.random(-shake, shake))
+			if t > 0.9 and not jolted then
+				jolted = true
+				task.spawn(function()
+					for _ = 1, 2 do
+						for n in lamps do
+							setLamp(n, false)
+						end
+						rideNumber.TextTransparency = 0.85
+						task.wait(0.08)
+						for n in lamps do
+							setLamp(n, n == (moved and to or from))
+						end
+						rideNumber.TextTransparency = 0
+						task.wait(0.07)
+					end
+				end)
+			end
+			if t > 1.6 and not moved then
+				moved = true
+				setLamp(from, false)
+				setLamp(to, true)
+				rideNumber.Text = floorLabel(to, floors)
+			end
+			rideArrow.TextTransparency = (math.floor(t / 0.35) % 2 == 0) and 0 or 0.8
+			task.wait(0.03)
+		end
+		rideNumber.TextTransparency = 0
+	end)
+	-- safety net if the server never says "done"
+	task.delay(10, endRide, token)
+end
+
+Remotes.Ride.OnClientEvent:Connect(function(kind, from, to, floors)
+	if kind == "start" then
+		startRide(from, to, floors)
+	elseif kind == "done" then
+		endRide(rideToken)
+	end
+end)
+
 ---------------------------------------------------------------- jumpscare
 
 local scare = make("Frame", {
@@ -832,6 +1033,7 @@ local hudScale = make("UIScale", {}, hud)
 local keypadScale = make("UIScale", {}, keypad)
 local resultsScale = make("UIScale", {}, results)
 local markerScale = make("UIScale", {}, ventMarker)
+local rideScale = make("UIScale", {}, ridePanel)
 
 -- largest scale (up to 1) at which a w x h box fits in the given share of the screen
 local function fit(vp, w, h, shareW, shareH)
@@ -862,6 +1064,7 @@ local function applyScreenFit()
 	keypadScale.Scale = fit(vp, 300, (215 + 36) * 2, 0.95, 0.95)
 	resultsScale.Scale = fit(vp, 460, 300, 0.9, 0.85)
 	markerScale.Scale = small and 0.8 or 1
+	rideScale.Scale = fit(vp, 380, 190, 0.9, 0.6)
 
 	-- toasts stay clear of the HUD: centred when there's room beside it, in the
 	-- space to its right on landscape phones, and below it on portrait phones

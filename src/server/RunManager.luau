@@ -220,24 +220,25 @@ function Run:setFloor(player, index)
 end
 
 function Run:ridePlayers(floor, slotName, riders)
+	local nextIndex = floor.index + 1
+	-- the ride screen: floor numbers are 1-based, and floors + 1 is the roof
 	for _, p in riders do
-		Remotes.Fade:FireClient(p, true, "Going up...")
+		Remotes.Ride:FireClient(p, "start", floor.index + 1, nextIndex + 1, self.cfg.floors)
 	end
 	task.wait(2.6)
-	local nextIndex = floor.index + 1
 	if nextIndex >= self.cfg.floors then
 		for i, p in riders do
 			if p.Character then
 				p.Character:PivotTo(self.roof.spawnCF * CFrame.new((i - 1) * 3 - 4, 0, 0))
 			end
 			self:setFloor(p, nextIndex)
-			Remotes.Fade:FireClient(p, false)
+			Remotes.Ride:FireClient(p, "done")
 		end
 	else
 		task.spawn(Elevator.arrive, self:floorAt(nextIndex), slotName, riders)
 		task.wait(0.3)
 		for _, p in riders do
-			Remotes.Fade:FireClient(p, false)
+			Remotes.Ride:FireClient(p, "done")
 		end
 	end
 end
