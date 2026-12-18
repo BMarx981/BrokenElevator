@@ -80,6 +80,7 @@ function Shaft.build(run, lower, upper)
 	local holes = { [1] = {}, [-1] = {} }
 	local lamps = {}
 	local vents = 0
+	local ventBoxes = {} -- the hollow inside each vent, sent to clients for the warning arrow
 	for i = 1, k do
 		local y = i * S
 		local s = (i % 2 == 1) and 1 or -1
@@ -100,6 +101,7 @@ function Shaft.build(run, lower, upper)
 
 		if i < k and i % cfg.ventEvery == 0 then
 			vents += 1
+			table.insert(ventBoxes, { cf = CFrame.new(L(s * 8, y + 3, 2.5)), size = V(4, 6, 4) })
 			table.insert(holes[s], { Z(0.5), Z(4.5), Y(y), Y(y + 6) })
 			Builder.box(folder, L(s * 7, y - 1, 0.5), L(s * 10, y, 4.5), ventStyle)
 			Builder.box(folder, L(s * 7, y + 6, 0.5), L(s * 10, y + 7, 4.5), ventStyle)
@@ -156,6 +158,7 @@ function Shaft.build(run, lower, upper)
 		warnSound = warnSound,
 		lamps = lamps,
 		vents = vents,
+		ventBoxes = ventBoxes,
 		active = false,
 	}
 
@@ -257,7 +260,7 @@ function Shaft.start(seg)
 			for player, st in run.players do
 				local root = rootOf(player)
 				if root and st.alive and Shaft.inside(seg, root, 5) then
-					run.remotes.ShaftWarning:FireClient(player, cfg.warnTime)
+					run.remotes.ShaftWarning:FireClient(player, cfg.warnTime, seg.ventBoxes)
 				end
 			end
 			local t0 = os.clock()

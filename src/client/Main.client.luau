@@ -7,6 +7,7 @@ local TweenService = game:GetService("TweenService")
 local CollectionService = game:GetService("CollectionService")
 local SoundService = game:GetService("SoundService")
 local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Audio = require(ReplicatedStorage.Shared:WaitForChild("Audio"))
@@ -484,18 +485,122 @@ local warnText = text(gui, {
 	Visible = false,
 })
 
-Remotes.ShaftWarning.OnClientEvent:Connect(function(seconds)
+-- marker that points at the nearest vent: sits over it when on screen,
+-- clings to the screen edge with an arrow when it isn't
+local VENT_GREEN = C(60, 255, 120)
+local ventMarker = make("Frame", {
+	Name = "VentMarker",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Size = UDim2.fromOffset(140, 104),
+	BackgroundTransparency = 1,
+	ZIndex = 22,
+	Visible = false,
+}, gui)
+local ventArrow = text(ventMarker, {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.3),
+	Size = UDim2.fromOffset(64, 64),
+	Text = "▼",
+	TextColor3 = VENT_GREEN,
+	TextStrokeTransparency = 0,
+	ZIndex = 23,
+})
+local ventLabel = text(ventMarker, {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.fromScale(0.5, 0.6),
+	Size = UDim2.new(1, 0, 0.36, 0),
+	TextColor3 = VENT_GREEN,
+	TextStrokeTransparency = 0,
+	Font = Enum.Font.GothamBlack,
+	ZIndex = 23,
+})
+
+local function inBox(box, pos, margin)
+	local p = box.cf:PointToObjectSpace(pos)
+	local h = box.size / 2 + Vector3.one * margin
+	return math.abs(p.X) <= h.X and math.abs(p.Y) <= h.Y and math.abs(p.Z) <= h.Z
+end
+
+local function placeVentMarker(target, dist, t)
+	local cam = workspace.CurrentCamera
+	local vp = cam.ViewportSize
+	local sp, onScreen = cam:WorldToViewportPoint(target)
+	ventLabel.Text = string.format("VENT  %d", math.floor(dist + 0.5))
+	if onScreen then
+		-- bob just above the vent, arrow pointing down at it
+		local bob = math.sin(t * 8) * 6
+		ventMarker.Position = UDim2.fromOffset(sp.X, sp.Y - 50 + bob)
+		ventArrow.Text = "▼"
+		ventArrow.Rotation = 0
+		return
+	end
+	local center = vp / 2
+	local dir = Vector2.new(sp.X, sp.Y) - center
+	if sp.Z < 0 then
+		dir = -dir -- behind the camera: the projection is mirrored
+	end
+	if dir.Magnitude < 1 then
+		dir = Vector2.new(0, 1)
+	end
+	local margin = 70
+	local scale = math.min((center.X - margin) / math.max(math.abs(dir.X), 1e-3), (center.Y - margin) / math.max(math.abs(dir.Y), 1e-3))
+	local edge = center + dir * scale
+	ventMarker.Position = UDim2.fromOffset(edge.X, edge.Y)
+	ventArrow.Text = "▲"
+	ventArrow.Rotation = math.deg(math.atan2(dir.Y, dir.X)) + 90
+end
+
+local warnToken = 0
+Remotes.ShaftWarning.OnClientEvent:Connect(function(seconds, ventBoxes)
+	warnToken += 1
+	local token = warnToken
 	warnFrame.Visible = true
 	warnText.Visible = true
 	local t0 = os.clock()
-	while os.clock() - t0 < seconds do
-		local left = math.ceil(seconds - (os.clock() - t0))
-		warnText.Text = "SOMETHING IS COMING! GET IN A VENT! " .. left
-		warnFrame.BackgroundTransparency = 0.55 + 0.35 * math.abs(math.sin((os.clock() - t0) * 6))
-		task.wait(0.05)
+	while os.clock() - t0 < seconds and token == warnToken do
+		local t = os.clock() - t0
+		local left = math.ceil(seconds - t)
+		local char = player.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+
+		-- find the nearest vent, and whether we're already in one
+		local nearest, nearestDist, safe = nil, math.huge, false
+		if root and ventBoxes then
+			for _, box in ventBoxes do
+				if inBox(box, root.Position, 0.5) then
+					safe = true
+				end
+				local d = (box.cf.Position - root.Position).Magnitude
+				if d < nearestDist then
+					nearest, nearestDist = box, d
+				end
+			end
+		end
+
+		if safe then
+			warnText.Text = "SAFE IN THE VENT! STAY PUT! " .. left
+			warnText.TextColor3 = VENT_GREEN
+			warnFrame.BackgroundColor3 = C(0, 200, 80)
+			ventMarker.Visible = false
+		else
+			warnText.Text = "SOMETHING IS COMING! GET IN A VENT! " .. left
+			warnText.TextColor3 = C(255, 70, 60)
+			warnFrame.BackgroundColor3 = C(255, 0, 0)
+			ventMarker.Visible = nearest ~= nil
+			if nearest then
+				placeVentMarker(nearest.cf.Position, nearestDist, t)
+			end
+		end
+		warnFrame.BackgroundTransparency = 0.55 + 0.35 * math.abs(math.sin(t * 6))
+		RunService.RenderStepped:Wait()
 	end
-	warnFrame.Visible = false
-	warnText.Visible = false
+	if token == warnToken then
+		warnFrame.Visible = false
+		warnText.Visible = false
+		ventMarker.Visible = false
+		warnText.TextColor3 = C(255, 70, 60)
+		warnFrame.BackgroundColor3 = C(255, 0, 0)
+	end
 end)
 
 ---------------------------------------------------------------- keypad
