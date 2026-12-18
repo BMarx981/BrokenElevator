@@ -65,12 +65,40 @@ local hud = make("Frame", {
 corner(hud, 12)
 make("UIStroke", { Color = C(120, 30, 30), Thickness = 2 }, hud)
 make("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 8) }, hud)
-local hudTitle = text(hud, { Size = UDim2.new(1, 0, 0, 22), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C(255, 90, 80), Font = Enum.Font.GothamBlack })
+local hudTitle = text(hud, { Size = UDim2.new(1, -38, 0, 22), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C(255, 90, 80), Font = Enum.Font.GothamBlack })
 local hudFloor = text(hud, { Position = UDim2.new(0, 0, 0, 24), Size = UDim2.new(1, 0, 0, 28), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBlack })
 local hudObjective = text(hud, { Position = UDim2.new(0, 0, 0, 54), Size = UDim2.new(1, 0, 0, 44), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextScaled = false, TextSize = 17, Font = Enum.Font.GothamMedium })
 local hudHint = text(hud, { Position = UDim2.new(0, 0, 0, 100), Size = UDim2.new(1, 0, 0, 18), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C(255, 200, 90), TextScaled = false, TextSize = 14, Font = Enum.Font.GothamMedium })
 local hudItems = text(hud, { Position = UDim2.new(0, 0, 0, 122), Size = UDim2.new(1, 0, 0, 20), TextXAlignment = Enum.TextXAlignment.Left, TextScaled = false, TextSize = 15, TextColor3 = C(200, 230, 255) })
 local hudTeam = text(hud, { Position = UDim2.new(0, 0, 0, 146), Size = UDim2.new(1, 0, 0, 40), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextScaled = false, TextSize = 13, TextColor3 = C(190, 190, 190), Font = Enum.Font.Gotham })
+local hudToggle = make("TextButton", {
+	Name = "Collapse",
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, 6, 0, -2),
+	Size = UDim2.fromOffset(34, 34),
+	BackgroundColor3 = C(40, 30, 30),
+	BackgroundTransparency = 0.2,
+	Text = "–",
+	TextColor3 = C(230, 220, 210),
+	Font = Enum.Font.GothamBlack,
+	TextSize = 22,
+}, hud)
+corner(hudToggle, 8)
+
+-- full: everything. compact (touch): no call hint or team line, so it covers
+-- less of a phone screen. collapsed: just the building and floor.
+local hudCompact, hudCollapsed = false, false
+local function layoutHud()
+	local showBody = not hudCollapsed
+	hudObjective.Visible = showBody
+	hudItems.Visible = showBody
+	hudHint.Visible = showBody and not hudCompact
+	hudTeam.Visible = showBody and not hudCompact
+	hudItems.Position = UDim2.new(0, 0, 0, hudCompact and 100 or 122)
+	local h = hudCollapsed and 62 or (hudCompact and 130 or 196)
+	hud.Size = UDim2.new(0, 380, 0, h)
+	hudToggle.Text = hudCollapsed and "+" or "–"
+end
 
 Remotes.Hud.OnClientEvent:Connect(function(data)
 	if not data then
@@ -118,7 +146,8 @@ local toastOrder = 0
 local function toast(msg, color)
 	toastOrder += 1
 	local f = make("Frame", {
-		Size = UDim2.new(1, 0, 0, 40),
+		-- narrow (phone) toasts get room for two lines
+		Size = UDim2.new(1, 0, 0, toasts.AbsoluteSize.X < 500 and 52 or 40),
 		BackgroundColor3 = C(14, 12, 12),
 		BackgroundTransparency = 0.2,
 		LayoutOrder = toastOrder,
@@ -794,6 +823,85 @@ Remotes.RunEnd.OnClientEvent:Connect(function(data)
 		results.Visible = false
 	end)
 end)
+
+---------------------------------------------------------------- fitting the screen (phones)
+
+-- Panels built at fixed pixel sizes shrink with a UIScale so they always fit;
+-- touch players also get the compact HUD.
+local hudScale = make("UIScale", {}, hud)
+local keypadScale = make("UIScale", {}, keypad)
+local resultsScale = make("UIScale", {}, results)
+local markerScale = make("UIScale", {}, ventMarker)
+
+-- largest scale (up to 1) at which a w x h box fits in the given share of the screen
+local function fit(vp, w, h, shareW, shareH)
+	return math.min(1, vp.X * shareW / w, vp.Y * shareH / h)
+end
+
+local function isTouch()
+	return UserInputService.PreferredInput == Enum.PreferredInput.Touch
+end
+
+local function applyScreenFit()
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	local vp = cam.ViewportSize
+	if vp.X < 2 or vp.Y < 2 then
+		return
+	end
+	local touch = isTouch()
+	local small = vp.Y < 600
+
+	hudCompact = touch or small
+	layoutHud()
+	hudScale.Scale = math.max(0.7, fit(vp, 380, hud.Size.Y.Offset, 0.4, 0.34))
+
+	-- the keypad is centred and its close button sits 36 px above it
+	keypadScale.Scale = fit(vp, 300, (215 + 36) * 2, 0.95, 0.95)
+	resultsScale.Scale = fit(vp, 460, 300, 0.9, 0.85)
+	markerScale.Scale = small and 0.8 or 1
+
+	-- toasts stay clear of the HUD: centred when there's room beside it, in the
+	-- space to its right on landscape phones, and below it on portrait phones
+	local hudRight = 14 + 380 * hudScale.Scale + 14
+	local centredW = math.min(vp.X * 0.5, (vp.X / 2 - hudRight) * 2)
+	local besideW = vp.X - hudRight - 14
+	if centredW >= 360 then
+		toasts.AnchorPoint = Vector2.new(0.5, 0)
+		toasts.Position = UDim2.new(0.5, 0, 0, 70)
+		toasts.Size = UDim2.new(0, centredW, 0.4, 0)
+	elseif besideW >= 300 then
+		toasts.AnchorPoint = Vector2.new(1, 0)
+		toasts.Position = UDim2.new(1, -14, 0, 64)
+		toasts.Size = UDim2.new(0, besideW, 0.5, 0)
+	else
+		local hudBottom = 64 + hud.Size.Y.Offset * hudScale.Scale
+		toasts.AnchorPoint = Vector2.new(0.5, 0)
+		toasts.Position = UDim2.new(0.5, 0, 0, hudBottom + 8)
+		toasts.Size = UDim2.new(1, -28, 0.4, 0)
+	end
+end
+
+local cameraConn
+local function watchCamera()
+	if cameraConn then
+		cameraConn:Disconnect()
+	end
+	local cam = workspace.CurrentCamera
+	if cam then
+		cameraConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(applyScreenFit)
+	end
+	applyScreenFit()
+end
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchCamera)
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(applyScreenFit)
+hudToggle.Activated:Connect(function()
+	hudCollapsed = not hudCollapsed
+	applyScreenFit() -- collapsing changes the HUD height, so rescale too
+end)
+watchCamera()
 
 ---------------------------------------------------------------- zones: lighting and ambience
 
