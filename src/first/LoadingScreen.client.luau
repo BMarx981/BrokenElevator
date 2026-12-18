@@ -32,6 +32,7 @@ end
 local gui = make("ScreenGui", {
 	Name = "JoinScreen",
 	IgnoreGuiInset = true,
+	ScreenInsets = Enum.ScreenInsets.None, -- cover the whole phone, notch and edges too
 	ResetOnSpawn = false,
 	DisplayOrder = 100,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,

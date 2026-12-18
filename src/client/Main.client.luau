@@ -33,6 +33,34 @@ local function make(class, props, parent)
 	return i
 end
 
+-- The HUD stays inside the phone's safe area, so full-screen covers (fade,
+-- jumpscare) would leave the notch and edges showing the game. This gui sits
+-- just below it, spans the whole device, and copies those covers.
+local edges = make("ScreenGui", {
+	Name = "BrokenElevatorEdges",
+	ResetOnSpawn = false,
+	IgnoreGuiInset = true,
+	ScreenInsets = Enum.ScreenInsets.None,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	DisplayOrder = gui.DisplayOrder - 1,
+}, gui.Parent)
+local function coverEdges(frame)
+	local copy = make("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BorderSizePixel = 0,
+		ZIndex = frame.ZIndex,
+	}, edges)
+	local function sync()
+		copy.Visible = frame.Visible
+		copy.BackgroundColor3 = frame.BackgroundColor3
+		copy.BackgroundTransparency = frame.BackgroundTransparency
+	end
+	for _, prop in { "Visible", "BackgroundColor3", "BackgroundTransparency" } do
+		frame:GetPropertyChangedSignal(prop):Connect(sync)
+	end
+	sync()
+end
+
 local function corner(parent, r)
 	make("UICorner", { CornerRadius = UDim.new(0, r or 10) }, parent)
 end
@@ -379,6 +407,7 @@ local fade = make("Frame", {
 	BackgroundTransparency = 1,
 	ZIndex = 50,
 }, gui)
+coverEdges(fade)
 local fadeText = text(fade, {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
@@ -775,6 +804,7 @@ local scare = make("Frame", {
 	Visible = false,
 	ZIndex = 60,
 }, gui)
+coverEdges(scare)
 local face = make("Frame", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.55),
