@@ -307,9 +307,13 @@ function FloorGen.build(run, index)
 		end
 	end
 
-	-- Hallway lights
+	-- Hallway lights (the working ones are kept for the evil elevator's build-up)
+	local hallLights = {}
 	for x = -54, 54, 12 do
-		addLight(folder, w(x, 13.7, 0), th, rng, 0.25)
+		local p = addLight(folder, w(x, 13.7, 0), th, rng, 0.25)
+		if p:FindFirstChildWhichIsA("Light") then
+			table.insert(hallLights, p)
+		end
 	end
 
 	-- Hallway disrepair
@@ -391,6 +395,7 @@ function FloorGen.build(run, index)
 		w = w,
 		rooms = roomDefs,
 		elev = elev,
+		hallLights = hallLights,
 		shaftDoors = shaftDoors,
 		callPanel = panel,
 		callButton = button,

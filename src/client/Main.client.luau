@@ -1434,6 +1434,172 @@ Remotes.Jumpscare.OnClientEvent:Connect(function(_cause)
 	scaring = false
 end)
 
+---------------------------------------------------------------- evil elevator build-up
+-- Elevator.luau (server) sends Remotes.Dread while an evil car comes to this
+-- floor: "start", "bang" (twice), "blackout", then "burst" as the doors open.
+-- Lights flicker at most a few times a second (photosensitivity).
+
+local dread -- the build-up in progress, if any
+local HEART_SLOW, HEART_FAST = 0.95, 0.38 -- seconds between heartbeats, first and last
+
+local function nearDoor(pos)
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return 0
+	end
+	return math.clamp(1 - ((root.Position - pos).Magnitude - 12) / 50, 0, 1)
+end
+
+local function setLamp(part, s, on)
+	if s.on == on then
+		return
+	end
+	s.on = on
+	part.Material = on and s.material or Enum.Material.SmoothPlastic
+	part.Color = on and s.color or s.color:Lerp(Color3.new(0, 0, 0), 0.8)
+	if s.light then
+		s.light.Enabled = on and s.enabled
+	end
+end
+
+local function dreadEnd()
+	local d = dread
+	if not d then
+		return
+	end
+	dread = nil
+	RunService:UnbindFromRenderStep("DreadShake")
+	for part, s in d.lights do
+		if part.Parent then
+			setLamp(part, s, true)
+		end
+	end
+	Lighting.ExposureCompensation = d.exposure
+	rumble(0)
+end
+
+local function heartbeat(d, k)
+	local vol = (0.7 + 1.5 * k) * (0.6 + 0.4 * nearDoor(d.door))
+	Audio.oneShot2DFx(SoundService, Config.Sounds.HeartThud, { volume = vol, speed = 0.75, life = 2 })
+	task.delay(0.17, function()
+		if dread == d and not d.dark then
+			Audio.oneShot2DFx(SoundService, Config.Sounds.HeartThud, { volume = vol * 0.65, speed = 0.85, life = 2 })
+		end
+	end)
+end
+
+local function dreadStart(doorPos, lights, length)
+	dreadEnd()
+	local d = {
+		door = doorPos,
+		t0 = os.clock(),
+		length = length,
+		lights = {},
+		kick = 0,
+		dark = false,
+		exposure = Lighting.ExposureCompensation,
+	}
+	dread = d
+	for _, p in lights do
+		if typeof(p) == "Instance" and p:IsA("BasePart") then
+			local l = p:FindFirstChildWhichIsA("Light")
+			d.lights[p] = {
+				material = p.Material,
+				color = p.Color,
+				light = l,
+				enabled = if l then l.Enabled else false,
+				on = true,
+				next = 0,
+				near = math.clamp(1 - (p.Position - doorPos).Magnitude / 70, 0.2, 1),
+			}
+		end
+	end
+
+	task.spawn(function()
+		local nextBeat = 0
+		while dread == d do
+			local now = os.clock()
+			local t = now - d.t0
+			if t > d.length + 4 then -- the burst never came (left the floor, run ended)
+				dreadEnd()
+				break
+			end
+			local k = math.clamp(t / d.length, 0, 1)
+			if not d.dark then
+				if now >= nextBeat then
+					heartbeat(d, k)
+					nextBeat = now + HEART_SLOW + (HEART_FAST - HEART_SLOW) * k
+				end
+				-- the lights stutter more and more, worst next to the doors
+				for p, s in d.lights do
+					if p.Parent and now >= s.next then
+						local stress = k * s.near
+						if s.on and math.random() < 0.15 + 0.85 * stress then
+							setLamp(p, s, false)
+							s.next = now + 0.06 + math.random() * 0.14
+						else
+							setLamp(p, s, true)
+							s.next = now + 0.4 + math.random() * 2.4 * (1 - stress)
+						end
+					end
+				end
+			end
+			task.wait(0.03)
+		end
+	end)
+
+	-- the floor shudders as it comes: a growing tremble, kicks on every bang
+	RunService:BindToRenderStep("DreadShake", Enum.RenderPriority.Camera.Value + 1, function(dt)
+		if d.dark then
+			return
+		end
+		local k = math.clamp((os.clock() - d.t0) / d.length, 0, 1)
+		d.kick = math.max(d.kick - dt * 2.5, 0)
+		local amp = (0.25 * k + 2 * d.kick) * nearDoor(d.door)
+		if amp > 0.01 then
+			local r = function()
+				return math.rad((math.random() * 2 - 1) * amp)
+			end
+			local cam = workspace.CurrentCamera
+			cam.CFrame *= CFrame.Angles(r(), r(), r() * 0.5)
+		end
+	end)
+end
+
+Remotes.Dread.OnClientEvent:Connect(function(kind, doorPos, a, b)
+	if kind == "start" then
+		dreadStart(doorPos, a, b)
+		return
+	end
+	local d = dread
+	if not d then
+		return
+	end
+	if kind == "bang" then
+		local strength = a or 1
+		d.kick = 0.5 + 0.5 * strength
+		rumble(0.4 + 0.4 * strength * nearDoor(d.door))
+		task.delay(0.25, function()
+			if dread == d then
+				rumble(0)
+			end
+		end)
+	elseif kind == "blackout" then
+		-- the power dies with the breathing: dark, still and silent
+		d.dark = true
+		for p, s in d.lights do
+			if p.Parent then
+				setLamp(p, s, false)
+			end
+		end
+		Lighting.ExposureCompensation = d.exposure - 1.3
+		Audio.oneShot2DFx(SoundService, Config.Sounds.FuseZap, { volume = 0.8, speed = 0.6, life = 3 })
+	elseif kind == "burst" then
+		dreadEnd()
+	end
+end)
+player.CharacterRemoving:Connect(dreadEnd)
+
 ---------------------------------------------------------------- shaft warning
 
 local warnFrame = make("Frame", {
@@ -2410,7 +2576,8 @@ task.spawn(function()
 		local cam = workspace.CurrentCamera
 		local camPos = cam and cam.CFrame.Position or Vector3.zero
 		for _, p in CollectionService:GetTagged("Flicker") do
-			if p:IsA("BasePart") and p:IsDescendantOf(workspace) and (p.Position - camPos).Magnitude < 160 then
+			local underDread = dread and dread.lights[p] -- the build-up drives these
+			if not underDread and p:IsA("BasePart") and p:IsDescendantOf(workspace) and (p.Position - camPos).Magnitude < 160 then
 				local s = state[p]
 				if not s then
 					s = { color = p.Color, on = true, next = 0 }

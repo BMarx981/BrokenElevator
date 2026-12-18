@@ -20,6 +20,7 @@ local Builder = require(script.Parent.Builder)
 local Props = require(script.Parent.Props)
 local Shaft = require(script.Parent.Shaft)
 local FloorGen = require(script.Parent.FloorGen)
+local Remotes = require(script.Parent.Remotes)
 
 local Elevator = {}
 
@@ -102,19 +103,127 @@ local function dangerBox(floor, slot)
 	return w(slot.cx - 5.5, -1, 1.5), w(slot.cx + 5.5, 10, 20.8)
 end
 
-local function blinkIndicator(slot, seconds)
+local GLITCH_TEXT = { "?", "!!", "X", "--", "13", "#", "0", "??" }
+
+-- Blinks the floor indicator while a car comes. Past `glitchAt` seconds (the
+-- evil car only) it stutters red with garbage, like the display is breaking.
+local function blinkIndicator(slot, seconds, glitchAt: number?, rng: Random)
 	task.spawn(function()
 		local label = slot.indicator
-		local base = label.Text
+		local base, baseColor = label.Text, label.TextColor3
 		local t0 = os.clock()
 		local on = false
 		while os.clock() - t0 < seconds do
-			on = not on
-			label.Text = on and "v" or base
-			task.wait(0.35)
+			local t = os.clock() - t0
+			if glitchAt and t >= glitchAt then
+				label.Text = GLITCH_TEXT[rng:NextInteger(1, #GLITCH_TEXT)]
+				label.TextColor3 = rng:NextNumber() < 0.7 and C(255, 30, 20) or baseColor
+				task.wait(rng:NextNumber(0.05, 0.2))
+			else
+				on = not on
+				label.Text = on and "v" or base
+				task.wait(0.35)
+			end
 		end
 		label.Text = base
+		label.TextColor3 = baseColor
 	end)
+end
+
+-- Players on this floor who are still in the game.
+local function onFloor(run, floor)
+	local list = {}
+	for player, st in run.players do
+		if st.floor == floor.index and st.alive and not st.escaped then
+			table.insert(list, player)
+		end
+	end
+	return list
+end
+
+local function tellFloor(run, floor, ...)
+	for _, player in onFloor(run, floor) do
+		Remotes.Dread:FireClient(player, ...)
+	end
+end
+
+-- Moves both doors of a slot to `fraction` open (0 shut, 1 open), pushed `push` studs out into the hall.
+local function setDoors(slot, fraction, push, t, style)
+	local out = CFrame.new(0, 0, 0) -- doors face the hall along -Z (see FloorGen.buildDoorPair)
+	if push ~= 0 then
+		out = CFrame.new(0, 0, -push)
+	end
+	local info = TweenInfo.new(t, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(slot.l, info, { CFrame = out * slot.closedL:Lerp(slot.openL, fraction) }):Play()
+	TweenService:Create(slot.r, info, { CFrame = out * slot.closedR:Lerp(slot.openR, fraction) }):Play()
+end
+
+--[[
+	The evil car's approach. For the first seconds only the breathing gives it
+	away; then the floor starts to tell everyone: a heartbeat, stuttering lights
+	and a glitching indicator (client side, "evil elevator build-up"), it slams
+	into the doors twice, prises them open a crack to show red light, snaps them
+	shut, and the breathing and lights die for a beat of silence before the
+	doors burst open. Returns false if the run ended meanwhile.
+]]
+local function buildUp(floor, slot, approach)
+	local run = floor.run
+	local B = Config.EvilBuildUp
+	local T = Config.ElevatorApproachTime
+	local t0 = os.clock()
+	local function untilT(t)
+		local left = t - (os.clock() - t0)
+		if left > 0 then
+			task.wait(left)
+		end
+		return not run.ended
+	end
+	local doorPos = (slot.closedL.Position + slot.closedR.Position) / 2
+	local spill = Builder.part(floor.folder, CFrame.new(doorPos + V(0, 0, 1.2)), V(1, 1, 1), { transparency = 1, canCollide = false, name = "EvilSpill" })
+	local spillLight = Builder.light(spill, C(255, 30, 20), 18, 0)
+	local function finish()
+		spill:Destroy()
+		setDoors(slot, 0, 0, 0.1)
+	end
+
+	-- the breathing swells as it comes
+	approach.Volume = 1.5
+	TweenService:Create(approach, TweenInfo.new(B.shut, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Volume = 5 }):Play()
+
+	if not untilT(B.dread) then
+		return finish()
+	end
+	tellFloor(run, floor, "start", doorPos, floor.hallLights, B.shut - B.dread)
+	for i, at in B.bangs do
+		if not untilT(at) then
+			return finish()
+		end
+		Audio.oneShot3D(spill, Config.Sounds.DoorBang, 2.5 + i, 4, 120)
+		tellFloor(run, floor, "bang", doorPos, i / #B.bangs)
+		setDoors(slot, 0, 0.35 + 0.15 * i, 0.05)
+		task.delay(0.08, setDoors, slot, 0, 0, 0.35, Enum.EasingStyle.Elastic)
+	end
+	if not untilT(B.crack) then
+		return finish()
+	end
+	Audio.oneShot3D(spill, Config.Sounds.DoorCreak, 3, 4, 100)
+	setDoors(slot, 0.12, 0, B.shut - B.crack - 0.05, Enum.EasingStyle.Sine)
+	TweenService:Create(spillLight, TweenInfo.new(0.3), { Brightness = 4 }):Play()
+	if not untilT(B.shut) then
+		return finish()
+	end
+	-- snap shut: then nothing at all, for a moment
+	setDoors(slot, 0, 0, 0.06)
+	Audio.oneShot3D(spill, Config.Sounds.DoorBang, 2, 4, 100)
+	approach:Stop()
+	spillLight.Brightness = 0
+	tellFloor(run, floor, "blackout", doorPos)
+	if not untilT(T) then
+		return finish()
+	end
+	spill:Destroy()
+	tellFloor(run, floor, "burst", doorPos)
+	return true
 end
 
 local function depart(car, dy)
@@ -135,9 +244,13 @@ local function visit(floor, slot, kind, isNpcCall)
 
 	local approach = Audio.make3D(car.root, kind == "scary" and Config.Sounds.ScaryApproach or Config.Sounds.ElevatorMusic, kind == "scary" and 3.5 or 1.2, true, 150)
 	approach:Play()
-	blinkIndicator(slot, Config.ElevatorApproachTime)
+	blinkIndicator(slot, Config.ElevatorApproachTime, kind == "scary" and Config.EvilBuildUp.dread or nil, run.rng)
 	TweenService:Create(car.root, TweenInfo.new(Config.ElevatorApproachTime, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { CFrame = car.final }):Play()
-	task.wait(Config.ElevatorApproachTime)
+	if kind == "scary" then
+		buildUp(floor, slot, approach)
+	else
+		task.wait(Config.ElevatorApproachTime)
+	end
 	if run.ended then
 		car.model:Destroy()
 		return

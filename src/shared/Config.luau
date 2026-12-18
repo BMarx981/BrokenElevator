@@ -24,6 +24,19 @@ Config.Sounds = {
 	BuildingHum = "rbxassetid://9125636103",
 	LobbyMusic = "rbxassetid://1843821342",
 	ShaftRumble = "rbxassetid://9125970426",
+	-- the evil elevator's build-up (Elevator.luau, client "evil elevator build-up")
+	DoorBang = "rbxassetid://9116889379", -- something slams into the doors from inside
+	DoorCreak = "rbxassetid://9116604318", -- the doors part a crack
+	HeartThud = "rbxassetid://9119882039", -- low thud, played twice per heartbeat
+}
+
+-- Seconds into an evil elevator's approach (ElevatorApproachTime long). Until
+-- `dread`, only the breathing gives it away: listening stays the skill.
+Config.EvilBuildUp = {
+	dread = 3, -- the floor starts to notice: heartbeat, lights stutter, indicator glitches
+	bangs = { 4.2, 5.2 }, -- it slams into the doors
+	crack = 5.8, -- the doors part a crack, red light spills out
+	shut = 6.35, -- they snap shut, the breathing stops and the lights die
 }
 
 Config.MaxTeam = 4
