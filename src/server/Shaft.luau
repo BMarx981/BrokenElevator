@@ -23,6 +23,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Audio = require(ReplicatedStorage.Shared.Audio)
 local Builder = require(script.Parent.Builder)
 local FloorGen = require(script.Parent.FloorGen)
+local Props = require(script.Parent.Props)
 
 local Shaft = {}
 
@@ -189,6 +190,14 @@ function Shaft.build(run, lower, upper)
 	end
 	Builder.wallZ(folder, Z(-6.5), Z(6.5), X(6), X(7), Y(-1), Y(Hc + 15), holes[1], wallStyle)
 	Builder.wallZ(folder, Z(-6.5), Z(6.5), X(-7), X(-6), Y(-1), Y(Hc + 15), holes[-1], wallStyle)
+
+	-- How to use the vents, painted where you see it: on the back wall as you walk
+	-- in (left of the hoist ropes), and on the bare concrete between the ladders
+	-- as you climb (below that is the hallway's own wallpaper).
+	local back = L(-3.5, 5.5, 5.5)
+	Props.graffiti(folder, CFrame.lookAt(back, back - V(0, 0, 1)), "IT BREATHES?\nJUMP TOWARD\nA VENT!", 4.8, 3.2)
+	local front = L(0, 16.5, -5.5)
+	Props.graffiti(folder, CFrame.lookAt(front, front + V(0, 0, 1)), "JUMP TOWARD\nA VENT!", 5.6, 2.6)
 
 	-- Overhead sheave beam, and a couple of dim work lights so the climb is readable.
 	Builder.box(folder, L(-2, Hc + 12.6, CAR_Z - 0.6), L(2, Hc + 14, CAR_Z + 0.6), steel)

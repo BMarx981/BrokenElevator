@@ -1629,6 +1629,18 @@ local warnText = text(gui, {
 	ZIndex = 21,
 	Visible = false,
 })
+-- how to get off the ladder: humanoids can't shimmy sideways, so you jump
+local warnHint = text(gui, {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.37),
+	Size = UDim2.fromScale(0.5, 0.05),
+	Text = "JUMP TOWARD A VENT!",
+	TextColor3 = C(255, 235, 200),
+	TextStrokeTransparency = 0,
+	Font = Enum.Font.GothamBlack,
+	ZIndex = 21,
+	Visible = false,
+})
 
 -- marker that points at the nearest vent: sits over it when on screen,
 -- clings to the screen edge with an arrow when it isn't
@@ -1727,11 +1739,13 @@ Remotes.ShaftWarning.OnClientEvent:Connect(function(seconds, ventBoxes)
 			warnText.TextColor3 = VENT_GREEN
 			warnFrame.BackgroundColor3 = C(0, 200, 80)
 			ventMarker.Visible = false
+			warnHint.Visible = false
 		else
 			warnText.Text = "SOMETHING IS COMING! GET IN A VENT! " .. left
 			warnText.TextColor3 = C(255, 70, 60)
 			warnFrame.BackgroundColor3 = C(255, 0, 0)
 			ventMarker.Visible = nearest ~= nil
+			warnHint.Visible = true
 			if nearest then
 				placeVentMarker(nearest.cf.Position, nearestDist, t)
 			end
@@ -1742,6 +1756,7 @@ Remotes.ShaftWarning.OnClientEvent:Connect(function(seconds, ventBoxes)
 	if token == warnToken then
 		warnFrame.Visible = false
 		warnText.Visible = false
+		warnHint.Visible = false
 		ventMarker.Visible = false
 		warnText.TextColor3 = C(255, 70, 60)
 		warnFrame.BackgroundColor3 = C(255, 0, 0)
