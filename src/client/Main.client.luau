@@ -150,17 +150,17 @@ local hudObjective = text(hud, {
 	FontFace = F.type,
 	TextStrokeTransparency = 0.75,
 })
-local hudHint = text(hud, {
+-- one line: a long hint shrinks rather than wrapping into the item chips
+local hudHint = maxText(text(hud, {
 	Position = UDim2.fromOffset(PAD, 106),
 	Size = UDim2.new(1, -PAD - 10, 0, 16),
 	TextXAlignment = Enum.TextXAlignment.Left,
 	TextColor3 = T.amber,
 	TextTransparency = 0.15,
-	TextScaled = false,
-	TextSize = 13,
+	TextWrapped = false,
 	FontFace = F.type,
 	TextStrokeTransparency = 0.75,
-})
+}), 13)
 -- a warm glow behind the objective when it changes
 local objectiveFlash = make("Frame", {
 	Position = UDim2.fromOffset(PAD - 6, 62),
@@ -471,9 +471,11 @@ local function toast(msg, color)
 		Size = UDim2.new(1, -48, 1, -8),
 		Position = UDim2.new(0, 24, 0, 4),
 		Text = msg,
-		TextColor3 = accent,
+		-- lifted toward cream so dark accents (red) still read on a bright scene;
+		-- the rule underneath keeps the pure colour
+		TextColor3 = accent:Lerp(T.cream, 0.3),
 		TextTransparency = 1,
-		TextStrokeTransparency = 0.8,
+		TextStrokeTransparency = 0.6,
 	}), 20)
 	TweenService:Create(t, TweenInfo.new(0.25), { TextTransparency = 0 }):Play()
 	task.delay(4.5, function()
@@ -1766,7 +1768,7 @@ local warnFrame = make("Frame", {
 	Size = UDim2.fromScale(1, 1),
 	BackgroundColor3 = T.rust,
 	BackgroundTransparency = 1,
-	ZIndex = 20,
+	ZIndex = 0, -- under the HUD and toasts, so it tints the scene and not the text
 	Visible = false,
 }, gui)
 make("UIGradient", {
@@ -2585,6 +2587,33 @@ local function applyScreenFit()
 		toasts.AnchorPoint = Vector2.new(0, 0)
 		toasts.Position = UDim2.new(0, 14, 0, hudBottom + 8)
 		toasts.Size = UDim2.new(1, -(14 + rightReserve), 0.4, 0)
+	end
+
+	-- the shaft banner: up top on big screens. On phones it would cover the HUD,
+	-- the tracker and any toast, so it sits low, between the thumb controls.
+	if hudCompact then
+		local w = math.clamp(vp.X - 300, 300, 520)
+		warnBanner.AnchorPoint = Vector2.new(0.5, 1)
+		warnBanner.Position = UDim2.new(0.5, 0, 1, -10)
+		warnBanner.Size = UDim2.fromOffset(w, 52)
+		warnCount.Size = UDim2.fromOffset(50, 32)
+		warnCount.Position = UDim2.new(1, -10, 0.5, 0)
+		warnText.Position = UDim2.fromOffset(12, 10)
+		warnText.Size = UDim2.new(1, -76, 1, -20)
+		warnHint.AnchorPoint = Vector2.new(0.5, 1)
+		warnHint.Position = UDim2.new(0.5, 0, 1, -66)
+		warnHint.Size = UDim2.fromOffset(w, 22)
+	else
+		warnBanner.AnchorPoint = Vector2.new(0.5, 0.5)
+		warnBanner.Position = UDim2.fromScale(0.5, 0.3)
+		warnBanner.Size = UDim2.new(0.92, 0, 0, 72)
+		warnCount.Size = UDim2.fromOffset(58, 40)
+		warnCount.Position = UDim2.new(1, -14, 0.5, 0)
+		warnText.Position = UDim2.fromOffset(16, 14)
+		warnText.Size = UDim2.new(1, -96, 1, -28)
+		warnHint.AnchorPoint = Vector2.new(0.5, 0)
+		warnHint.Position = UDim2.new(0.5, 0, 0.3, 44)
+		warnHint.Size = UDim2.new(0.8, 0, 0, 26)
 	end
 end
 refitScreen = applyScreenFit
