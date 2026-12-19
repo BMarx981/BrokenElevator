@@ -7,10 +7,12 @@
 	fills it wall to wall, riding on guide rails on the side walls.
 
 	Two maintenance ladders are bolted to the hallway wall, one each side of the
-	landing doors (|x| 3.4..5.6). Every VentStep * ventEvery studs a pair of vents
+	landing doors (|x| 3.2..5.8). Every VentStep * ventEvery studs a pair of vents
 	opens in the side walls right beside the ladders (z -5.5..-1.5): climb level
-	with one, then jump while holding toward it (humanoids can't shimmy sideways
-	on a ladder). Standing inside a vent (|x| > 5.9) keeps you clear of the car.
+	with one and jump, and the client hops you in (humanoids can't shimmy sideways
+	on a ladder, and a plain jump off one throws you backwards). Each vent has an
+	invisible VentMouth marker tagged ShaftVent that the client's hop reads.
+	Standing inside a vent (|x| > 5.9) keeps you clear of the car.
 	At the top the ladders end under the landing sill: climb over onto it and
 	walk along the wall through the open landing door.
 ]]
@@ -18,6 +20,7 @@
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CollectionService = game:GetService("CollectionService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Audio = require(ReplicatedStorage.Shared.Audio)
@@ -36,7 +39,7 @@ local M = Enum.Material
 local CAR_Z = 0.25
 local CAR_SIZE = V(11, 12, 10.1) -- z -4.8..5.3
 local CAR_TOP = CAR_SIZE.Y / 2 + 0.8 -- crosshead, where the hoist ropes attach
-local LADDER_X = { 3.4, 5.6 } -- inner and outer edge of each ladder, mirrored
+local LADDER_X = { 3.2, 5.8 } -- inner and outer edge of each ladder, mirrored
 local VENT_Z = { -5.5, -1.5 }
 local VENT_H = 6.5
 local VENT_DEPTH = 9.5 -- vents run from the wall face (x 6) out to here
@@ -60,17 +63,19 @@ end
 -- A steel rung ladder standing off the hallway wall (z -5.5), from y0 up to the
 -- landing sill at y1. Humanoids climb rungs spaced like these on their own, and
 -- climb over the top onto the sill. The stile on the door side stops at the sill
--- so you can walk along it; the outer one carries on as a handrail.
+-- so you can walk along it; the outer one carries on as a handrail. The rungs
+-- stand proud of the stiles: if the stiles stick out, wide avatars catch their
+-- arms on them and never get close enough to the rungs to start climbing.
 local function buildLadder(folder, L, x0, x1, y0, y1, doorSideLow: boolean)
 	local stile = { color = C(96, 92, 84), material = M.Metal }
 	local rung = { color = C(184, 140, 40), material = M.Metal }
 	local top0 = doorSideLow and y1 or y1 + 4
 	local top1 = doorSideLow and y1 + 4 or y1
-	Builder.box(folder, L(x0, y0, -5.5), L(x0 + 0.3, top0, -5.0), stile)
-	Builder.box(folder, L(x1 - 0.3, y0, -5.5), L(x1, top1, -5.0), stile)
+	Builder.box(folder, L(x0, y0, -5.5), L(x0 + 0.25, top0, -5.15), stile)
+	Builder.box(folder, L(x1 - 0.25, y0, -5.5), L(x1, top1, -5.15), stile)
 	local y = y0 + 0.8
 	while y < y1 - 0.6 do
-		Builder.box(folder, L(x0 + 0.3, y, -5.3), L(x1 - 0.3, y + 0.25, -5.05), rung)
+		Builder.box(folder, L(x0 + 0.25, y, -5.45), L(x1 - 0.25, y + 0.25, -4.95), rung)
 		y += 1
 	end
 	-- wall brackets, spaced far apart so they don't read as a second ladder
@@ -181,10 +186,20 @@ function Shaft.build(run, lower, upper)
 				local h = buildVent(folder, L, side, y)
 				table.insert(holes[side], { Z(h[1]), Z(h[2]), Y(h[3]), Y(h[4]) })
 				local inner = 5.9
-				table.insert(ventBoxes, {
+				local box = {
 					cf = CFrame.new(L(side * (inner + VENT_DEPTH) / 2, y + VENT_H / 2, (VENT_Z[1] + VENT_Z[2]) / 2)),
 					size = V(VENT_DEPTH - inner, VENT_H, VENT_Z[2] - VENT_Z[1]),
-				})
+				}
+				table.insert(ventBoxes, box)
+				-- An invisible marker the client's vent hop reads: the hollow, where to
+				-- stand inside it, and where to grab the ladder beside it.
+				local mark = Builder.part(folder, box.cf, box.size, { transparency = 1, canCollide = false, name = "VentMouth" })
+				mark.CanQuery = false
+				mark.CanTouch = false
+				mark:SetAttribute("Stand", L(side * 7.6, y + 3, (VENT_Z[1] + VENT_Z[2]) / 2))
+				mark:SetAttribute("Ladder", L(side * (LADDER_X[1] + LADDER_X[2]) / 2, y + 3, -4.4))
+				mark:SetAttribute("Side", side)
+				CollectionService:AddTag(mark, "ShaftVent")
 			end
 		end
 	end
@@ -195,9 +210,9 @@ function Shaft.build(run, lower, upper)
 	-- in (left of the hoist ropes), and on the bare concrete between the ladders
 	-- as you climb (below that is the hallway's own wallpaper).
 	local back = L(-3.5, 5.5, 5.5)
-	Props.graffiti(folder, CFrame.lookAt(back, back - V(0, 0, 1)), "IT BREATHES?\nJUMP TOWARD\nA VENT!", 4.8, 3.2)
+	Props.graffiti(folder, CFrame.lookAt(back, back - V(0, 0, 1)), "IT BREATHES?\nCLIMB TO A\nVENT. JUMP!", 4.8, 3.2)
 	local front = L(0, 16.5, -5.5)
-	Props.graffiti(folder, CFrame.lookAt(front, front + V(0, 0, 1)), "JUMP TOWARD\nA VENT!", 5.6, 2.6)
+	Props.graffiti(folder, CFrame.lookAt(front, front + V(0, 0, 1)), "AT A VENT?\nJUMP!", 5.6, 2.6)
 
 	-- Overhead sheave beam, and a couple of dim work lights so the climb is readable.
 	Builder.box(folder, L(-2, Hc + 12.6, CAR_Z - 0.6), L(2, Hc + 14, CAR_Z + 0.6), steel)

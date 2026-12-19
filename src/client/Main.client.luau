@@ -1822,7 +1822,7 @@ local warnHint = maxText(text(gui, {
 	AnchorPoint = Vector2.new(0.5, 0),
 	Position = UDim2.new(0.5, 0, 0.3, 44),
 	Size = UDim2.new(0.8, 0, 0, 26),
-	Text = "Jump toward a vent!",
+	Text = "Climb level with a green vent, then JUMP!",
 	TextColor3 = T.cream,
 	TextStrokeTransparency = 0.4,
 	FontFace = F.type,
@@ -1901,6 +1901,166 @@ local function placeVentMarker(target, dist, t)
 	ventArrow.Rotation = math.deg(math.atan2(dir.Y, dir.X)) + 90
 end
 
+---------------------------------------------------------------- vent hop
+
+-- Getting from a ladder into a vent with physics alone is a coin toss (a jump
+-- off a ladder throws you backwards, and humanoids can't shimmy sideways). So
+-- a jump while climbing level with a vent carries you into it, and a jump (or
+-- walking out) inside a vent puts you back on the ladder beside it.
+local HOP_REACH_Y = 3.4 -- how far above or below a vent you can be on the ladder
+local HOP_REACH_XZ = 3 -- how far from the ladder spot beside it
+local HOP_TIME = 0.3
+local hopping = false
+local hopReadyAt = 0
+
+local hopHint = maxText(text(gui, {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.62),
+	Size = UDim2.fromOffset(300, 34),
+	BackgroundTransparency = 0.15,
+	BackgroundColor3 = T.exit,
+	TextColor3 = C(240, 255, 240),
+	FontFace = F.signBold,
+	ZIndex = 24,
+	Visible = false,
+}), 22)
+corner(hopHint, 4)
+make("UIPadding", { PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5), PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, hopHint)
+
+local function jumpKey()
+	local input = UserInputService.PreferredInput
+	if input == Enum.PreferredInput.Touch then
+		return "TAP JUMP"
+	elseif input == Enum.PreferredInput.Gamepad then
+		return "PRESS A"
+	end
+	return "SPACE"
+end
+
+local function liveChar()
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if hum and root and hum.Health > 0 then
+		return hum, root
+	end
+	return nil, nil
+end
+
+-- What a jump would do right now: "out" with the vent we're standing in, "in"
+-- with the vent beside us on the ladder, or nil.
+local function ventHopFor(hum, root)
+	local pos = root.Position
+	local climbing = hum:GetState() == Enum.HumanoidStateType.Climbing
+	for _, v in CollectionService:GetTagged("ShaftVent") do
+		local ladder = v:GetAttribute("Ladder")
+		if ladder then
+			if inBox({ cf = v.CFrame, size = v.Size }, pos, 0.3) then
+				return "out", v
+			end
+			if climbing and math.abs(pos.Y - ladder.Y) <= HOP_REACH_Y
+				and Vector3.new(pos.X - ladder.X, 0, pos.Z - ladder.Z).Magnitude <= HOP_REACH_XZ then
+				return "in", v
+			end
+		end
+	end
+	return nil, nil
+end
+
+-- Slides the character to `to` along a short arc, then hands it back to the
+-- humanoid in `state`.
+local function hopTo(hum, root, to: CFrame, state: Enum.HumanoidStateType)
+	hopping = true
+	hopHint.Visible = false
+	local from = root.CFrame
+	hum.PlatformStand = true
+	local t0 = os.clock()
+	while true do
+		local a = math.min((os.clock() - t0) / HOP_TIME, 1)
+		local e = a * a * (3 - 2 * a)
+		if not root.Parent then
+			break
+		end
+		root.CFrame = from:Lerp(to, e) + Vector3.new(0, math.sin(a * math.pi) * 0.8, 0)
+		root.AssemblyLinearVelocity = Vector3.zero
+		if a >= 1 then
+			break
+		end
+		RunService.Heartbeat:Wait()
+	end
+	hum.PlatformStand = false
+	hum:ChangeState(state)
+	hopping = false
+	hopReadyAt = os.clock() + 0.5 -- a held jump shouldn't bounce you straight back
+end
+
+local function doVentHop(kind, v, hum, root)
+	local side = v:GetAttribute("Side")
+	local floorY = v.Position.Y - v.Size.Y / 2
+	local y = floorY + hum.HipHeight + root.Size.Y / 2
+	if kind == "in" then
+		local s = v:GetAttribute("Stand")
+		local p = Vector3.new(s.X, y, s.Z)
+		task.spawn(hopTo, hum, root, CFrame.lookAt(p, p - Vector3.new(side, 0, 0)), Enum.HumanoidStateType.Landed)
+	else
+		local l = v:GetAttribute("Ladder")
+		local p = Vector3.new(l.X, y, l.Z)
+		task.spawn(hopTo, hum, root, CFrame.lookAt(p, p + Vector3.new(0, 0, -1)), Enum.HumanoidStateType.Climbing)
+	end
+end
+
+UserInputService.JumpRequest:Connect(function()
+	if hopping or os.clock() < hopReadyAt then
+		return
+	end
+	local hum, root = liveChar()
+	if not hum then
+		return
+	end
+	local kind, v = ventHopFor(hum, root)
+	if kind then
+		doVentHop(kind, v, hum, root)
+	end
+end)
+
+-- The hint, and walking out of a vent's mouth grabs the ladder rather than
+-- dropping you down the shaft.
+local lastVent = nil
+RunService.Heartbeat:Connect(function()
+	if hopping then
+		return
+	end
+	local hum, root = liveChar()
+	local kind, v = nil, nil
+	if hum then
+		kind, v = ventHopFor(hum, root)
+	end
+	if kind == "out" then
+		lastVent = v
+	elseif lastVent and hum and lastVent.Parent then
+		local p = lastVent.CFrame:PointToObjectSpace(root.Position)
+		local side = lastVent:GetAttribute("Side")
+		local out = lastVent
+		lastVent = nil
+		-- left through the shaft-facing side, near floor height
+		if p.X * side < -out.Size.X / 2 and math.abs(p.Y) < out.Size.Y and hum:GetState() ~= Enum.HumanoidStateType.Climbing then
+			doVentHop("out", out, hum, root)
+			return
+		end
+	else
+		lastVent = nil
+	end
+	if kind == "in" then
+		hopHint.Text = jumpKey() .. ": DUCK INTO THE VENT"
+		hopHint.Visible = true
+	elseif kind == "out" then
+		hopHint.Text = jumpKey() .. ": BACK TO THE LADDER"
+		hopHint.Visible = true
+	else
+		hopHint.Visible = false
+	end
+end)
+
 local warnToken = 0
 Remotes.ShaftWarning.OnClientEvent:Connect(function(seconds, ventBoxes)
 	warnToken += 1
@@ -1949,7 +2109,7 @@ Remotes.ShaftWarning.OnClientEvent:Connect(function(seconds, ventBoxes)
 			warnCount.TextColor3 = T.amber
 			warnFrame.BackgroundColor3 = T.rust
 			ventMarker.Visible = nearest ~= nil
-			warnHint.Visible = true
+			warnHint.Visible = not hopHint.Visible
 			if nearest then
 				placeVentMarker(nearest.cf.Position, nearestDist, t)
 			end

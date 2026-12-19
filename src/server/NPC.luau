@@ -210,6 +210,10 @@ function NPC.spawn(floor, Elevator)
 	hum.WalkSpeed = 9
 	hum.NameDisplayDistance = 40
 	hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	-- Humanoids climb anything with ladder-like steps in it (the broken desks and
+	-- shelves are full of them), which left NPCs scaling props and pinned against
+	-- the ceiling until their walk timed out. Residents never need to climb.
+	hum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
 	model:PivotTo(floor.npcSpawnCF * CFrame.new(rng:NextNumber(-2, 2), 0, rng:NextNumber(-1, 1)))
 	model.Parent = floor.folder
 	local root = model:FindFirstChild("HumanoidRootPart")
