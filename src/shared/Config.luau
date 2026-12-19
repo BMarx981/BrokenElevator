@@ -49,6 +49,11 @@ Config.LoadingCardMinTime = 4.5 -- seconds the building loading card stays up at
 Config.FloorHeight = 14 -- floor to ceiling
 Config.LedgeStep = 10 -- vertical distance between shaft ledges (truss heights must be even)
 Config.ElevatorApproachTime = 7 -- seconds of warning sound before an elevator opens
+-- How often building residents call the elevator. They leave the button alone
+-- for firstDelay seconds after players reach a floor, wait at least cooldown
+-- seconds between calls, and hold off while a player who still has their
+-- press is within yieldRadius studs of the button, so the gamble stays yours.
+Config.NpcCall = { firstDelay = 40, cooldown = 55, chance = 0.35, yieldRadius = 18 }
 Config.DoorOpenTime = 6
 Config.ScaryOpenTime = 3.5 -- seconds a normal elevator waits with doors open
 

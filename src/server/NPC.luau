@@ -7,6 +7,9 @@
 local Players = game:GetService("Players")
 local PathfindingService = game:GetService("PathfindingService")
 local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
 
 local NPC = {}
 
@@ -106,6 +109,24 @@ local function walkTo(model: Model, target: Vector3, timeout: number?)
 	return true
 end
 
+-- A player who hasn't pressed this floor's button yet is close to it: leave
+-- the call to them.
+local function playerWantsButton(floor)
+	if floor.callUsed then
+		return false
+	end
+	local button = floor.callButton.Position
+	for player, st in floor.run.players do
+		local char = player.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if st.alive and st.floor == floor.index and root
+			and (root.Position - button).Magnitude < Config.NpcCall.yieldRadius then
+			return true
+		end
+	end
+	return false
+end
+
 local function brain(floor, model, Elevator)
 	local run = floor.run
 	local rng = Random.new()
@@ -116,11 +137,21 @@ local function brain(floor, model, Elevator)
 			break
 		end
 		local now = os.clock()
-		if not floor.elev.busy and now - floor.lastNpcCall > 22 and rng:NextNumber() < 0.4 then
+		local calls = Config.NpcCall
+		if
+			not floor.elev.busy
+			and now - floor.lastNpcCall > calls.cooldown
+			and not playerWantsButton(floor)
+			and rng:NextNumber() < calls.chance
+		then
 			floor.lastNpcCall = now
 			walkTo(model, floor.w(rng:NextNumber(-1.5, 1.5), 3, 6.5))
 			if not model.Parent then
 				break
+			end
+			-- a player may have walked up meanwhile
+			if playerWantsButton(floor) then
+				continue
 			end
 			NPC.say(model, CALLING[rng:NextInteger(1, #CALLING)])
 			task.wait(1)
@@ -221,6 +252,8 @@ function NPC.activate(floor, Elevator)
 	end
 	floor.active = true
 	local run = floor.run
+	-- first NPC call no sooner than firstDelay seconds from now
+	floor.lastNpcCall = os.clock() - Config.NpcCall.cooldown + Config.NpcCall.firstDelay
 	task.spawn(function()
 		for _ = 1, run.cfg.npcs do
 			if not floor.active then
