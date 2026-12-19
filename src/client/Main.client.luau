@@ -13,6 +13,10 @@ local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Co
 local Audio = require(ReplicatedStorage.Shared:WaitForChild("Audio"))
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 
+local Theme = require(script.Parent:WaitForChild("Theme"))
+local T = Theme.Color
+local F = Theme.Font
+
 local player = Players.LocalPlayer
 local C = Color3.fromRGB
 
@@ -65,51 +69,112 @@ local function corner(parent, r)
 	make("UICorner", { CornerRadius = UDim.new(0, r or 10) }, parent)
 end
 
+-- Font (an Enum) and FontFace fight over the same setting, so the default
+-- face only applies when the caller picks neither.
 local function text(parent, props)
 	local base = {
 		BackgroundTransparency = 1,
-		TextColor3 = Color3.new(1, 1, 1),
-		Font = Enum.Font.GothamBold,
+		TextColor3 = T.cream,
 		TextScaled = true,
 		TextWrapped = true,
 		RichText = true,
 	}
+	if props.Font == nil and props.FontFace == nil then
+		base.FontFace = F.sign
+	end
 	for k, v in props do
 		base[k] = v
 	end
 	return make("TextLabel", base, parent)
 end
 
+-- keeps TextScaled labels from blowing up into billboard-sized text
+local function maxText(label, size)
+	make("UITextSizeConstraint", { MaxTextSize = size }, label)
+	return label
+end
+
 ---------------------------------------------------------------- HUD panel
+
+-- A slim floor-indicator plate: an amber floor number in a recessed window,
+-- the building beside it, and the objective typed underneath like a
+-- maintenance note. It fades out to the right so it doesn't box off the view.
+local HUD_W, HUD_X, HUD_Y = 320, 14, 64
+local PAD = 14 -- left margin, clear of the brass edge
 
 local hud = make("Frame", {
 	Name = "Hud",
-	Position = UDim2.new(0, 14, 0, 64),
-	Size = UDim2.new(0, 380, 0, 196),
-	BackgroundColor3 = C(12, 10, 10),
-	BackgroundTransparency = 0.25,
+	Position = UDim2.new(0, HUD_X, 0, HUD_Y),
+	Size = UDim2.new(0, HUD_W, 0, 166),
 	Visible = false,
 }, gui)
-corner(hud, 12)
-make("UIStroke", { Color = C(120, 30, 30), Thickness = 2 }, hud)
-make("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, 8) }, hud)
-local hudTitle = text(hud, { Size = UDim2.new(1, -38, 0, 22), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C(255, 90, 80), Font = Enum.Font.GothamBlack })
-local hudFloor = text(hud, { Position = UDim2.new(0, 0, 0, 24), Size = UDim2.new(1, 0, 0, 28), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBlack })
-local hudObjective = text(hud, { Position = UDim2.new(0, 0, 0, 54), Size = UDim2.new(1, 0, 0, 44), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextScaled = false, TextSize = 17, Font = Enum.Font.GothamMedium })
-local hudHint = text(hud, { Position = UDim2.new(0, 0, 0, 100), Size = UDim2.new(1, 0, 0, 18), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C(255, 200, 90), TextScaled = false, TextSize = 14, Font = Enum.Font.GothamMedium })
--- glow behind the objective when it changes
+Theme.plate(hud, { transparency = 0.22, fade = 0.6, stroke = false })
+-- brass edge down the left, fading towards the bottom
+local hudEdge = make("Frame", {
+	Size = UDim2.new(0, 3, 1, 0),
+	BackgroundColor3 = T.brass,
+	BorderSizePixel = 0,
+}, hud)
+make("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0, 0.7) }, hudEdge)
+
+local floorWindow = make("Frame", {
+	Position = UDim2.fromOffset(PAD, 10),
+	Size = UDim2.fromOffset(56, 40),
+	BackgroundColor3 = T.inset,
+}, hud)
+corner(floorWindow, 3)
+make("UIStroke", { Color = T.brassDim, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, floorWindow)
+make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }, floorWindow)
+local hudFloor = text(floorWindow, { Size = UDim2.fromScale(1, 1), FontFace = F.lcd, TextColor3 = T.amber })
+local hudTitle = maxText(text(hud, {
+	Position = UDim2.fromOffset(PAD + 66, 9),
+	Size = UDim2.new(1, -(PAD + 66) - 36, 0, 22),
+	TextXAlignment = Enum.TextXAlignment.Left,
+	FontFace = F.signBold,
+	TextTruncate = Enum.TextTruncate.AtEnd,
+}), 20)
+local hudSub = maxText(text(hud, {
+	Position = UDim2.fromOffset(PAD + 66, 31),
+	Size = UDim2.new(1, -(PAD + 66) - 10, 0, 17),
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextColor3 = T.muted,
+}), 15)
+Theme.rule(hud, { Position = UDim2.fromOffset(PAD, 58), Size = UDim2.new(1, -PAD - 10, 0, 1), BackgroundTransparency = 0.4 }, T.brassDim)
+local hudObjective = text(hud, {
+	Position = UDim2.fromOffset(PAD, 64),
+	Size = UDim2.new(1, -PAD - 10, 0, 42),
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextYAlignment = Enum.TextYAlignment.Top,
+	TextScaled = false,
+	TextSize = 16,
+	FontFace = F.type,
+	TextStrokeTransparency = 0.75,
+})
+local hudHint = text(hud, {
+	Position = UDim2.fromOffset(PAD, 106),
+	Size = UDim2.new(1, -PAD - 10, 0, 16),
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextColor3 = T.amber,
+	TextTransparency = 0.15,
+	TextScaled = false,
+	TextSize = 13,
+	FontFace = F.type,
+	TextStrokeTransparency = 0.75,
+})
+-- a warm glow behind the objective when it changes
 local objectiveFlash = make("Frame", {
-	Position = UDim2.new(0, -6, 0, 52),
-	Size = UDim2.new(1, 12, 0, 46),
-	BackgroundColor3 = C(255, 190, 70),
+	Position = UDim2.fromOffset(PAD - 6, 62),
+	Size = UDim2.new(1, -PAD, 0, 46),
+	BackgroundColor3 = T.amber,
 	BackgroundTransparency = 1,
 	ZIndex = 0,
 }, hud)
-corner(objectiveFlash, 6)
+corner(objectiveFlash, 4)
+make("UIGradient", { Transparency = NumberSequence.new(0, 1) }, objectiveFlash)
 local hudItems = make("Frame", {
 	Name = "Items",
-	Position = UDim2.new(0, 0, 0, 122),
-	Size = UDim2.new(1, 0, 0, 34),
+	Position = UDim2.fromOffset(PAD, 126),
+	Size = UDim2.new(1, -PAD - 10, 0, 30),
 	BackgroundTransparency = 1,
 }, hud)
 make("UIListLayout", {
@@ -121,36 +186,39 @@ make("UIListLayout", {
 local hudToggle = make("TextButton", {
 	Name = "Collapse",
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, 6, 0, -2),
-	Size = UDim2.fromOffset(34, 34),
-	BackgroundColor3 = C(40, 30, 30),
-	BackgroundTransparency = 0.2,
+	Position = UDim2.new(1, -6, 0, 6),
+	Size = UDim2.fromOffset(24, 24),
+	BackgroundColor3 = T.inset,
+	BackgroundTransparency = 0.4,
 	Text = "–",
-	TextColor3 = C(230, 220, 210),
-	Font = Enum.Font.GothamBlack,
-	TextSize = 22,
+	TextColor3 = T.brass,
+	FontFace = F.signBold,
+	TextSize = 18,
 }, hud)
-corner(hudToggle, 8)
+corner(hudToggle, 3)
+make("UIStroke", { Color = T.brassDim, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, hudToggle)
 
 -- full: everything. compact (touch): no call hint, so it covers less of a
--- phone screen. collapsed: just the building and floor.
+-- phone screen. collapsed: just the floor indicator.
 local hudCompact, hudCollapsed = false, false
 local function layoutHud()
 	local showBody = not hudCollapsed
 	hudObjective.Visible = showBody
 	hudItems.Visible = showBody
 	hudHint.Visible = showBody and not hudCompact
-	hudItems.Position = UDim2.new(0, 0, 0, hudCompact and 100 or 122)
-	local h = hudCollapsed and 62 or (hudCompact and 142 or 166)
-	hud.Size = UDim2.new(0, 380, 0, h)
+	hudItems.Position = UDim2.fromOffset(PAD, hudCompact and 108 or 126)
+	local h = hudCollapsed and 60 or (hudCompact and 146 or 164)
+	hud.Size = UDim2.new(0, HUD_W, 0, h)
 	hudToggle.Text = hudCollapsed and "+" or "–"
 end
 
 ---------------------------------------------------------------- HUD item icons
 
--- Each item is a little 3D model in a ViewportFrame: grey while you don't have
--- it, full colour (with a spin and a pop) the moment you do.
-local ICON = 34
+-- Each item is a little 3D model in a ViewportFrame on a round elevator
+-- button: dark and grey while you don't have it, lit (with a spin and a pop)
+-- the moment you do.
+local ICON = 30
+local CHIP_OFF, CHIP_LIT = C(24, 20, 17), C(52, 38, 22)
 local CAM_DIST = 7.5
 
 local function iconPart(model, size, cf, color, material, shape)
@@ -203,12 +271,12 @@ local function makeChip(kind, order, extraWidth, accent)
 	local chip = make("Frame", {
 		Name = kind,
 		Size = UDim2.fromOffset(ICON + (extraWidth or 0), ICON),
-		BackgroundColor3 = C(30, 25, 22),
+		BackgroundColor3 = CHIP_OFF,
 		LayoutOrder = order,
 		Visible = false,
 	}, hudItems)
-	corner(chip, 8)
-	local stroke = make("UIStroke", { Color = C(80, 70, 64), Thickness = 1.5 }, chip)
+	corner(chip, ICON) -- round button, or a pill when it carries a counter
+	local stroke = make("UIStroke", { Color = T.brassDim, Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, chip)
 	local scale = make("UIScale", {}, chip)
 	local c = { frame = chip, stroke = stroke, scale = scale, accent = accent, have = false }
 	if ICON_BUILDERS[kind] then
@@ -233,28 +301,29 @@ local function makeChip(kind, order, extraWidth, accent)
 end
 
 local chips = {
-	crowbar = makeChip("crowbar", 1, 0, C(120, 255, 140)),
-	key = makeChip("key", 2, 0, C(255, 210, 74)),
-	fuse = makeChip("fuse", 3, 40, C(255, 150, 50)),
-	code = makeChip("code", 4, 62, C(90, 255, 120)),
+	crowbar = makeChip("crowbar", 1, 0, T.amber),
+	key = makeChip("key", 2, 0, T.amber),
+	fuse = makeChip("fuse", 3, 36, T.amber),
+	code = makeChip("code", 4, 62, T.lcd),
 }
 local fuseCount = text(chips.fuse.frame, {
 	Position = UDim2.fromOffset(ICON, 0),
-	Size = UDim2.new(1, -ICON - 4, 1, 0),
-	Font = Enum.Font.GothamBlack,
-	TextColor3 = C(200, 190, 180),
+	Size = UDim2.new(1, -ICON - 8, 1, 0),
+	FontFace = F.signBold,
+	TextColor3 = T.muted,
 	TextScaled = false,
 	TextSize = 15,
 })
 local codeLcd = text(chips.code.frame, {
-	Position = UDim2.fromOffset(4, 4),
-	Size = UDim2.new(1, -8, 1, -8),
+	Position = UDim2.fromOffset(5, 5),
+	Size = UDim2.new(1, -10, 1, -10),
 	BackgroundTransparency = 0,
-	BackgroundColor3 = C(8, 20, 10),
-	TextColor3 = C(90, 255, 120),
-	Font = Enum.Font.Arcade,
+	BackgroundColor3 = T.lcdBg,
+	TextColor3 = T.lcd,
+	FontFace = F.lcd,
 })
-corner(codeLcd, 5)
+corner(codeLcd, ICON)
+make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 3), PaddingBottom = UDim.new(0, 3) }, codeLcd)
 
 local function popChip(c)
 	c.scale.Scale = 1.5
@@ -283,7 +352,8 @@ local function setChip(c, shown, have, pop)
 		c.viewport.ImageColor3 = have and Color3.new(1, 1, 1) or C(150, 150, 150)
 		c.viewport.ImageTransparency = have and 0 or 0.25
 	end
-	c.stroke.Color = have and c.accent or C(80, 70, 64)
+	c.stroke.Color = have and c.accent or T.brassDim
+	c.frame.BackgroundColor3 = have and CHIP_LIT or CHIP_OFF
 	if have and not c.have and pop then
 		popChip(c)
 	end
@@ -309,7 +379,7 @@ local function updateItems(data)
 	setChip(chips.fuse, data.fuses ~= nil, found > 0, pop)
 	if data.fuses then
 		fuseCount.Text = string.format("%d/%d", found, needed)
-		fuseCount.TextColor3 = (found >= needed and needed > 0) and chips.fuse.accent or C(200, 190, 180)
+		fuseCount.TextColor3 = (found >= needed and needed > 0) and chips.fuse.accent or T.muted
 		if pop and hadFuse and found > lastFuses then
 			popChip(chips.fuse) -- every later fuse pops too, not just the first
 		end
@@ -327,10 +397,10 @@ local function updateItems(data)
 end
 
 local function flashObjective()
-	objectiveFlash.BackgroundTransparency = 0.55
-	TweenService:Create(objectiveFlash, TweenInfo.new(1.4, Enum.EasingStyle.Quad), { BackgroundTransparency = 1 }):Play()
-	hudObjective.TextColor3 = C(255, 215, 120)
-	TweenService:Create(hudObjective, TweenInfo.new(1.4, Enum.EasingStyle.Quad), { TextColor3 = Color3.new(1, 1, 1) }):Play()
+	objectiveFlash.BackgroundTransparency = 0.7
+	TweenService:Create(objectiveFlash, TweenInfo.new(1.6, Enum.EasingStyle.Quad), { BackgroundTransparency = 1 }):Play()
+	hudObjective.TextColor3 = T.amber
+	TweenService:Create(hudObjective, TweenInfo.new(1.6, Enum.EasingStyle.Quad), { TextColor3 = T.cream }):Play()
 end
 
 Remotes.Hud.OnClientEvent:Connect(function(data)
@@ -339,8 +409,17 @@ Remotes.Hud.OnClientEvent:Connect(function(data)
 		return
 	end
 	hud.Visible = true
-	hudTitle.Text = string.format("%s  %s%s", data.building:upper(), string.rep("★", data.stars), string.rep("☆", 5 - data.stars))
-	hudFloor.Text = string.format("FLOOR %d / %d", data.floor, data.floors)
+	hudTitle.Text = data.building:upper()
+	hudFloor.Text = data.floor > data.floors and "R" or tostring(data.floor)
+	hudSub.Text = string.format(
+		"FLOOR %d OF %d   <font color='%s'>%s</font><font color='%s'>%s</font>",
+		math.min(data.floor, data.floors),
+		data.floors,
+		Theme.Hex.brass,
+		string.rep("★", data.stars),
+		Theme.Hex.muted,
+		string.rep("☆", 5 - data.stars)
+	)
 	local objective = data.objective or ""
 	if objective ~= hudObjective.Text and hudObjective.Text ~= "" and objective ~= "" then
 		flashObjective()
@@ -362,28 +441,47 @@ local toasts = make("Frame", {
 make("UIListLayout", { Padding = UDim.new(0, 6), HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }, toasts)
 local toastOrder = 0
 
+-- A toast is a soft dark strip, gone at both ends, with a thin rule in the
+-- message's colour: read it and it melts away.
 local function toast(msg, color)
 	toastOrder += 1
+	local accent = color or T.cream
 	local f = make("Frame", {
 		-- narrow (phone) toasts get room for two or three lines
-		Size = UDim2.new(1, 0, 0, toasts.AbsoluteSize.X < 320 and 64 or (toasts.AbsoluteSize.X < 500 and 52 or 40)),
-		BackgroundColor3 = C(14, 12, 12),
+		Size = UDim2.new(1, 0, 0, toasts.AbsoluteSize.X < 320 and 56 or (toasts.AbsoluteSize.X < 500 and 44 or 32)),
+		BackgroundColor3 = T.plate,
 		BackgroundTransparency = 0.2,
+		BorderSizePixel = 0,
 		LayoutOrder = toastOrder,
 	}, toasts)
-	corner(f, 8)
-	make("UIStroke", { Color = color or C(255, 255, 255), Thickness = 1.5, Transparency = 0.3 }, f)
-	local t = text(f, {
-		Size = UDim2.new(1, -16, 1, -8),
-		Position = UDim2.new(0, 8, 0, 4),
+	make("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.2, 0),
+			NumberSequenceKeypoint.new(0.8, 0),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	}, f)
+	local line = Theme.rule(f, {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, 1),
+	}, accent)
+	local t = maxText(text(f, {
+		Size = UDim2.new(1, -48, 1, -8),
+		Position = UDim2.new(0, 24, 0, 4),
 		Text = msg,
-		TextColor3 = color or Color3.new(1, 1, 1),
-		Font = Enum.Font.GothamBold,
-	})
+		TextColor3 = accent,
+		TextTransparency = 1,
+		TextStrokeTransparency = 0.8,
+	}), 20)
+	TweenService:Create(t, TweenInfo.new(0.25), { TextTransparency = 0 }):Play()
 	task.delay(4.5, function()
-		TweenService:Create(f, TweenInfo.new(0.5), { BackgroundTransparency = 1 }):Play()
-		TweenService:Create(t, TweenInfo.new(0.5), { TextTransparency = 1 }):Play()
-		task.wait(0.6)
+		local out = TweenInfo.new(0.6)
+		TweenService:Create(f, out, { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(line, out, { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(t, out, { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+		task.wait(0.7)
 		f:Destroy()
 	end)
 	local kids = {}
@@ -408,15 +506,15 @@ local fade = make("Frame", {
 	ZIndex = 50,
 }, gui)
 coverEdges(fade)
-local fadeText = text(fade, {
+local fadeText = maxText(text(fade, {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
 	Size = UDim2.fromScale(0.6, 0.08),
 	TextTransparency = 1,
 	ZIndex = 51,
-	Font = Enum.Font.GothamBlack,
-	TextColor3 = C(230, 220, 210),
-})
+	FontFace = F.type,
+	TextColor3 = T.cream,
+}), 32)
 
 local function setFade(on, msg)
 	fadeText.Text = msg or ""
@@ -436,74 +534,116 @@ local TIPS = {
 	"Some doors need a KEY. Others need FUSES in the fuse box.",
 }
 
+-- An inspection plate: brass trim and rivets, hazard tape along the bottom,
+-- and a row of floor lamps that light up as the building loads.
+-- (No UIGradient on the CanvasGroup itself: it would tint the whole group.)
 local card = make("CanvasGroup", {
 	Name = "LoadingCard",
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
 	Size = UDim2.fromScale(0.9, 0.8),
-	BackgroundColor3 = C(14, 11, 11),
+	BackgroundColor3 = T.plate,
 	GroupTransparency = 1,
 	Visible = false,
 	ZIndex = 52,
 }, gui)
 make("UISizeConstraint", { MaxSize = Vector2.new(620, 400) }, card)
-corner(card, 14)
-local cardStroke = make("UIStroke", { Color = C(120, 30, 30), Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, card)
+corner(card, 6)
+local cardStroke = make("UIStroke", { Color = T.brass, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, card)
+Theme.hazard(card, {
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.fromScale(0, 1),
+	Size = UDim2.new(1, 0, 0, 10),
+	ZIndex = 53,
+}, 64)
+Theme.rivets(card, 12, 8, 53)
 
-local cardDifficulty = text(card, {
+local cardDifficulty = maxText(text(card, {
 	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.fromScale(0.5, 0.05),
-	Size = UDim2.fromScale(0.3, 0.075),
-	BackgroundTransparency = 0,
-	TextColor3 = C(10, 10, 10),
-	Font = Enum.Font.GothamBlack,
-})
-corner(cardDifficulty, 6)
+	Position = UDim2.fromScale(0.5, 0.06),
+	Size = UDim2.fromScale(0.28, 0.07),
+	Rotation = -2,
+	BackgroundTransparency = 0.3,
+	BackgroundColor3 = T.inset,
+	FontFace = F.signBold,
+	ZIndex = 53,
+}), 22)
+corner(cardDifficulty, 3)
+local cardDifficultyStroke = make("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, cardDifficulty)
 local cardName = text(card, {
-	Position = UDim2.fromScale(0.05, 0.14),
-	Size = UDim2.fromScale(0.9, 0.2),
-	Font = Enum.Font.Creepster,
-	TextColor3 = C(235, 225, 215),
+	Position = UDim2.fromScale(0.05, 0.15),
+	Size = UDim2.fromScale(0.9, 0.19),
+	FontFace = F.horror,
+	TextColor3 = T.cream,
+	ZIndex = 53,
 })
-local cardStars = text(card, {
-	Position = UDim2.fromScale(0.05, 0.34),
-	Size = UDim2.fromScale(0.9, 0.085),
-	TextColor3 = C(255, 205, 70),
-})
-local cardTagline = text(card, {
+local cardStars = maxText(text(card, {
+	Position = UDim2.fromScale(0.05, 0.345),
+	Size = UDim2.fromScale(0.9, 0.07),
+	TextColor3 = T.brass,
+	ZIndex = 53,
+}), 26)
+local cardTagline = maxText(text(card, {
 	Position = UDim2.fromScale(0.05, 0.44),
 	Size = UDim2.fromScale(0.9, 0.07),
-	Font = Enum.Font.GothamMedium,
-	TextColor3 = C(170, 160, 155),
-})
-local cardFacts = text(card, {
-	Position = UDim2.fromScale(0.05, 0.54),
-	Size = UDim2.fromScale(0.9, 0.065),
-	Font = Enum.Font.GothamBold,
-})
-local cardTip = text(card, {
-	Position = UDim2.fromScale(0.08, 0.64),
-	Size = UDim2.fromScale(0.84, 0.13),
-	Font = Enum.Font.GothamMedium,
-	TextColor3 = C(255, 200, 90),
-})
-local barBack = make("Frame", {
-	Position = UDim2.fromScale(0.08, 0.82),
-	Size = UDim2.fromScale(0.84, 0.035),
-	BackgroundColor3 = C(40, 34, 34),
+	FontFace = F.type,
+	TextColor3 = T.muted,
+	ZIndex = 53,
+}), 20)
+local cardFacts = maxText(text(card, {
+	Position = UDim2.fromScale(0.05, 0.535),
+	Size = UDim2.fromScale(0.9, 0.06),
+	ZIndex = 53,
+}), 20)
+Theme.rule(card, { Position = UDim2.fromScale(0.15, 0.625), Size = UDim2.new(0.7, 0, 0, 1), ZIndex = 53 }, T.brassDim)
+local cardTip = maxText(text(card, {
+	Position = UDim2.fromScale(0.08, 0.65),
+	Size = UDim2.fromScale(0.84, 0.12),
+	FontFace = F.type,
+	TextColor3 = T.amber,
+	ZIndex = 53,
+}), 20)
+
+local CARD_LAMPS = 12
+local cardLampRow = make("Frame", {
+	Position = UDim2.fromScale(0.1, 0.8),
+	Size = UDim2.fromScale(0.8, 0.045),
+	BackgroundTransparency = 1,
+	ZIndex = 53,
 }, card)
-corner(barBack, 6)
-local barFill = make("Frame", {
-	Size = UDim2.fromScale(0, 1),
-	BackgroundColor3 = C(200, 60, 50),
-}, barBack)
-corner(barFill, 6)
-local cardStatus = text(card, {
-	Position = UDim2.fromScale(0.08, 0.875),
-	Size = UDim2.fromScale(0.84, 0.06),
-	Font = Enum.Font.Gotham,
-	TextColor3 = C(150, 145, 140),
-})
+make("UIListLayout", {
+	FillDirection = Enum.FillDirection.Horizontal,
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	VerticalAlignment = Enum.VerticalAlignment.Center,
+	Padding = UDim.new(0.025, 0),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, cardLampRow)
+local cardLamps = {}
+for n = 1, CARD_LAMPS do
+	local l = make("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		SizeConstraint = Enum.SizeConstraint.RelativeYY,
+		BackgroundColor3 = T.lampOff,
+		LayoutOrder = n,
+		ZIndex = 54,
+	}, cardLampRow)
+	corner(l, 100)
+	make("UIStroke", { Color = T.brassDim, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, l)
+	cardLamps[n] = l
+end
+local function setCardProgress(p)
+	local lit = math.floor(math.clamp(p, 0, 1) * CARD_LAMPS + 0.001)
+	for n, l in cardLamps do
+		l.BackgroundColor3 = n <= lit and T.amber or T.lampOff
+	end
+end
+local cardStatus = maxText(text(card, {
+	Position = UDim2.fromScale(0.08, 0.865),
+	Size = UDim2.fromScale(0.84, 0.055),
+	FontFace = F.type,
+	TextColor3 = T.muted,
+	ZIndex = 53,
+}), 17)
 
 local loadToken = 0
 
@@ -531,10 +671,10 @@ local function showCard(buildingId)
 	loadToken += 1
 	local token = loadToken
 
-	cardDifficulty.Text = b.difficulty
-	cardDifficulty.BackgroundColor3 = b.padColor
-	cardStroke.Color = b.padColor:Lerp(Color3.new(0, 0, 0), 0.4)
-	barFill.BackgroundColor3 = b.padColor
+	cardDifficulty.Text = b.difficulty:upper()
+	cardDifficulty.TextColor3 = b.padColor
+	cardDifficultyStroke.Color = b.padColor
+	cardStroke.Color = b.padColor:Lerp(T.brass, 0.65)
 	cardName.Text = b.name:upper()
 	cardStars.Text = string.rep("★", b.stars) .. string.rep("☆", 5 - b.stars)
 	cardTagline.Text = b.tagline or ""
@@ -545,7 +685,7 @@ local function showCard(buildingId)
 			or "<font color='#ff6a5a'>Eaten = OUT for the run</font>"
 	)
 	cardStatus.Text = "Entering " .. b.name .. "..."
-	barFill.Size = UDim2.fromScale(0, 1)
+	setCardProgress(0)
 
 	setFade(true)
 	card.Visible = true
@@ -555,7 +695,7 @@ local function showCard(buildingId)
 	task.spawn(function()
 		local i = math.random(#TIPS)
 		while token == loadToken do
-			cardTip.Text = "TIP: " .. TIPS[i]
+			cardTip.Text = "NOTE: " .. TIPS[i]
 			i = i % #TIPS + 1
 			task.wait(3.5)
 		end
@@ -581,11 +721,11 @@ Remotes.Loading.OnClientEvent:Connect(function(kind, a, b)
 	if kind == "start" then
 		showCard(a)
 	elseif kind == "progress" then
-		TweenService:Create(barFill, TweenInfo.new(0.25), { Size = UDim2.fromScale(math.clamp(a, 0, 1), 1) }):Play()
+		setCardProgress(a)
 		cardStatus.Text = b or ""
 	elseif kind == "done" then
 		if card.Visible then
-			barFill.Size = UDim2.fromScale(1, 1)
+			setCardProgress(1)
 			Audio.oneShot2D(SoundService, Config.Sounds.Ding, 1.5, 4)
 			hideCard(loadToken)
 		else
@@ -606,13 +746,23 @@ local ridePanel = make("CanvasGroup", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
 	Size = UDim2.fromOffset(380, 190),
-	BackgroundColor3 = C(26, 21, 16),
+	BackgroundColor3 = T.plate,
 	GroupTransparency = 1,
 	Visible = false,
 	ZIndex = 52,
 }, gui)
-corner(ridePanel, 16)
-make("UIStroke", { Color = C(170, 136, 62), Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, ridePanel)
+corner(ridePanel, 6)
+make("UIStroke", { Color = T.brass, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, ridePanel)
+Theme.rivets(ridePanel, 10, 7)
+-- the recessed window the big number sits in
+local rideWindow = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 0, 100),
+	Size = UDim2.fromOffset(150, 84),
+	BackgroundColor3 = T.inset,
+}, ridePanel)
+corner(rideWindow, 4)
+make("UIStroke", { Color = T.brassDim, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, rideWindow)
 local lampRow = make("Frame", {
 	Position = UDim2.new(0, 0, 0, 16),
 	Size = UDim2.new(1, 0, 0, 30),
@@ -626,24 +776,25 @@ make("UIListLayout", {
 }, lampRow)
 local rideArrow = text(ridePanel, {
 	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(0.5, -58, 0, 102),
-	Size = UDim2.fromOffset(52, 52),
+	Position = UDim2.new(0.5, -84, 0, 100),
+	Size = UDim2.fromOffset(44, 44),
 	Text = "▲",
 	TextColor3 = AMBER,
 	Font = Enum.Font.GothamBlack,
 })
 local rideNumber = text(ridePanel, {
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.new(0.5, 0, 0, 102),
-	Size = UDim2.fromOffset(130, 90),
+	Position = UDim2.new(0.5, 0, 0, 100),
+	Size = UDim2.fromOffset(110, 62),
 	TextColor3 = AMBER,
-	Font = Enum.Font.Arcade,
+	FontFace = F.lcd,
+	ZIndex = 2,
 })
 local rideCaption = text(ridePanel, {
 	Position = UDim2.new(0, 0, 0, 150),
 	Size = UDim2.new(1, 0, 0, 24),
-	TextColor3 = C(170, 155, 130),
-	Font = Enum.Font.GothamBold,
+	TextColor3 = T.muted,
+	FontFace = F.type,
 })
 
 local function floorLabel(n, floors)
@@ -726,7 +877,7 @@ local function startRide(from, to, floors)
 			Size = UDim2.fromOffset(30, 30),
 			BackgroundTransparency = 0,
 			Text = floorLabel(n, floors),
-			Font = Enum.Font.GothamBlack,
+			FontFace = F.signBold,
 			LayoutOrder = n,
 		})
 		corner(l, 15)
@@ -803,230 +954,6 @@ end)
 
 local HapticService = game:GetService("HapticService")
 
-local SCARE_RED = C(58, 0, 6)
-local LUNGE_AT = 0.88 -- the face rushes in so you end up inside the mouth
-local JAWS_AT = 1.0 -- the screen jaws start to close
-local CHOMP_AT = 1.1 -- and meet
-
-local scare = make("Frame", {
-	Name = "Jumpscare",
-	Size = UDim2.fromScale(1, 1),
-	BackgroundColor3 = SCARE_RED,
-	Visible = false,
-	ZIndex = 60,
-	ClipsDescendants = true,
-}, gui)
-coverEdges(scare)
-
-local FACE_COLOR = C(82, 10, 16)
-local face = make("Frame", {
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.55),
-	Size = UDim2.fromScale(1.05, 1.05),
-	BackgroundColor3 = FACE_COLOR,
-	ZIndex = 61,
-}, scare)
-make("UIAspectRatioConstraint", { AspectRatio = 1, DominantAxis = Enum.DominantAxis.Height }, face)
-corner(face, 1000)
-make("UIStroke", { Color = C(14, 0, 2), Thickness = 14 }, face)
--- shade the brow and chin so the face looks lit from the middle
-make("UIGradient", {
-	Rotation = 90,
-	Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, C(70, 70, 70)),
-		ColorSequenceKeypoint.new(0.45, Color3.new(1, 1, 1)),
-		ColorSequenceKeypoint.new(1, C(50, 50, 50)),
-	}),
-}, face)
-local faceScale = make("UIScale", {}, face)
-
--- Teeth and gum strips are sized off their parent's width (RelativeXX) so they
--- keep their size while the mouth opens.
-local function tooth(parent, x, y, size, color, z)
-	make("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(x, y),
-		Size = UDim2.fromScale(size, size),
-		SizeConstraint = Enum.SizeConstraint.RelativeXX,
-		Rotation = 45,
-		BackgroundColor3 = color,
-		BorderSizePixel = 0,
-		ZIndex = z,
-	}, parent)
-end
-
--- deep dark sockets with glowing slit eyes, half shut under a heavy brow
-local SOCKET = C(16, 0, 2)
-local pupils = {}
-local function eye(x)
-	local socket = make("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(x, 0.33),
-		Size = UDim2.fromScale(0.27, 0.27),
-		BackgroundColor3 = SOCKET,
-		ZIndex = 62,
-	}, face)
-	corner(socket, 1000)
-	local iris = make("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.56),
-		Size = UDim2.fromScale(0.56, 0.56),
-		BackgroundColor3 = C(255, 205, 50),
-		ZIndex = 63,
-	}, socket)
-	corner(iris, 1000)
-	make("UIStroke", { Color = C(255, 50, 0), Thickness = 8, Transparency = 0.15 }, iris)
-	local pupil = make("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(0.32, 0.9),
-		BackgroundColor3 = Color3.new(0, 0, 0),
-		ZIndex = 64,
-	}, iris)
-	corner(pupil, 1000)
-	table.insert(pupils, pupil)
-	make("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.12),
-		Size = UDim2.fromScale(1.35, 0.5),
-		Rotation = x < 0.5 and 20 or -20,
-		BackgroundColor3 = SOCKET,
-		BorderSizePixel = 0,
-		ZIndex = 65,
-	}, socket)
-end
-eye(0.3)
-eye(0.7)
-
--- a CanvasGroup so the rotated teeth are clipped to the mouth
-local mouth = make("CanvasGroup", {
-	AnchorPoint = Vector2.new(0.5, 0),
-	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromScale(0.86, 0.1),
-	BackgroundColor3 = C(6, 0, 0),
-	ZIndex = 62,
-}, face)
-corner(mouth, 50)
-local throat = make("Frame", {
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.55),
-	Size = UDim2.fromScale(0.3, 0.55),
-	BackgroundColor3 = C(90, 0, 10),
-	BackgroundTransparency = 0.6,
-	ZIndex = 63,
-}, mouth)
-corner(throat, 1000)
-local tongue = make("Frame", {
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 1),
-	Size = UDim2.fromScale(0.46, 0.38),
-	BackgroundColor3 = C(120, 22, 40),
-	ZIndex = 64,
-}, mouth)
-corner(tongue, 1000)
-for _, top in { true, false } do
-	make("Frame", {
-		AnchorPoint = Vector2.new(0, top and 0 or 1),
-		Position = UDim2.fromScale(0, top and 0 or 1),
-		Size = UDim2.fromScale(1, 0.035),
-		SizeConstraint = Enum.SizeConstraint.RelativeXX,
-		BackgroundColor3 = C(150, 30, 46),
-		BorderSizePixel = 0,
-		ZIndex = 65,
-	}, mouth)
-end
--- uneven, yellowed fangs; a fixed seed keeps the same grin every time
-local rng = Random.new(13)
-local x = 0
-while x < 1.05 do
-	local size = rng:NextNumber(0.09, 0.15)
-	local shade = rng:NextInteger(170, 230)
-	tooth(mouth, x + size * 0.35, 0.02, size, C(shade + 15, shade, shade - 60), 66)
-	x += size * 0.72
-end
-x = rng:NextNumber(0, 0.04)
-while x < 1.05 do
-	local size = rng:NextNumber(0.08, 0.13)
-	local shade = rng:NextInteger(170, 230)
-	tooth(mouth, x + size * 0.35, 0.98, size, C(shade + 15, shade, shade - 60), 66)
-	x += size * 0.72
-end
-
--- horizontal tears drawn on glitch frames
-local TEAR_COLORS = { Color3.new(0, 0, 0), C(255, 40, 40), C(40, 220, 255), C(100, 12, 20) }
-local tears = {}
-for _ = 1, 5 do
-	table.insert(tears, make("Frame", {
-		BorderSizePixel = 0,
-		BackgroundTransparency = 0.15,
-		ZIndex = 66,
-		Visible = false,
-	}, scare))
-end
-
--- screen-sized jaws: the gum sits above its teeth so only their points show
-local function jaw(top)
-	local j = make("Frame", {
-		Size = UDim2.fromScale(1, 0.5),
-		BackgroundTransparency = 1,
-		ZIndex = 67,
-		Visible = false,
-	}, scare)
-	local gum = make("Frame", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = C(130, 18, 34),
-		BorderSizePixel = 0,
-		ZIndex = 69,
-	}, j)
-	-- darker away from the teeth
-	make("UIGradient", {
-		Rotation = top and 90 or -90,
-		Color = ColorSequence.new(C(25, 25, 25), Color3.new(1, 1, 1)),
-	}, gum)
-	-- sized off the jaw's height so the bite looks the same on any screen shape
-	local jx = top and 0 or 0.04
-	while jx < 1.05 do
-		local size = rng:NextNumber(0.28, 0.4)
-		local shade = rng:NextInteger(170, 230)
-		make("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(jx, top and 1 or 0),
-			Size = UDim2.fromScale(size, size),
-			SizeConstraint = Enum.SizeConstraint.RelativeYY,
-			Rotation = 45,
-			BackgroundColor3 = C(shade + 15, shade, shade - 60),
-			BorderSizePixel = 0,
-			ZIndex = 68,
-		}, j)
-		jx += 0.08
-	end
-	return j
-end
-local topJaw = jaw(true)
-local bottomJaw = jaw(false)
-local TOP_OPEN, TOP_SHUT = -0.7, -0.08
-local BOTTOM_OPEN, BOTTOM_SHUT = 1.2, 0.58
-
-local flash = make("Frame", {
-	Size = UDim2.fromScale(1, 1),
-	BackgroundColor3 = Color3.new(1, 1, 1),
-	BackgroundTransparency = 1,
-	BorderSizePixel = 0,
-	ZIndex = 75,
-}, scare)
-
-local eatenText = text(scare, {
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromScale(0.7, 0.14),
-	Text = "YOU GOT EATEN!",
-	TextColor3 = C(255, 50, 50),
-	Font = Enum.Font.Creepster,
-	ZIndex = 70,
-	Visible = false,
-})
-local textScale = make("UIScale", {}, eatenText)
-
 local function rumble(level)
 	for _, input in { Enum.UserInputType.Gamepad1, Enum.UserInputType.Touch } do
 		pcall(function()
@@ -1038,401 +965,631 @@ local function rumble(level)
 	end
 end
 
-local function backOut(x)
-	local c1 = 1.70158
-	return 1 + (c1 + 1) * (x - 1) ^ 3 + c1 * (x - 1) ^ 2
-end
+local scaring = false -- the spectate code waits for the scare to finish
 
----------------------------------------------------------------- 3D jumpscare
--- The Blender monster (art/props/build_scare.py) lives in
--- ReplicatedStorage.ElevatorScare. A copy stands far above the map; for the
--- scare the camera is pointed at it, rushes into the mouth and the doors slam
--- shut on it. If the model is missing, the 2D face plays.
--- It is lit by Lighting.Ambient only: point lights this far from the
--- character take longer than the whole scare to show up.
+-- Its own block: the scare's many parts would otherwise use up the
+-- script's 200 top-level locals.
+do
+	local SCARE_RED = C(58, 0, 6)
+	local LUNGE_AT = 0.88 -- the face rushes in so you end up inside the mouth
+	local JAWS_AT = 1.0 -- the screen jaws start to close
+	local CHOMP_AT = 1.1 -- and meet
 
-local ContentProvider = game:GetService("ContentProvider")
+	local scare = make("Frame", {
+		Name = "Jumpscare",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = SCARE_RED,
+		Visible = false,
+		ZIndex = 60,
+		ClipsDescendants = true,
+	}, gui)
+	coverEdges(scare)
 
-local STUD = 1 / 0.28 -- studs per metre the model was built in
-local STAGE_AT = CFrame.new(0, 4000, 0)
+	local FACE_COLOR = C(82, 10, 16)
+	local face = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.55),
+		Size = UDim2.fromScale(1.05, 1.05),
+		BackgroundColor3 = FACE_COLOR,
+		ZIndex = 61,
+	}, scare)
+	make("UIAspectRatioConstraint", { AspectRatio = 1, DominantAxis = Enum.DominantAxis.Height }, face)
+	corner(face, 1000)
+	make("UIStroke", { Color = C(14, 0, 2), Thickness = 14 }, face)
+	-- shade the brow and chin so the face looks lit from the middle
+	make("UIGradient", {
+		Rotation = 90,
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, C(70, 70, 70)),
+			ColorSequenceKeypoint.new(0.45, Color3.new(1, 1, 1)),
+			ColorSequenceKeypoint.new(1, C(50, 50, 50)),
+		}),
+	}, face)
+	local faceScale = make("UIScale", {}, face)
 
-local stage -- set up once, the first time the model is there
+	-- Teeth and gum strips are sized off their parent's width (RelativeXX) so they
+	-- keep their size while the mouth opens.
+	local function tooth(parent, x, y, size, color, z)
+		make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(x, y),
+			Size = UDim2.fromScale(size, size),
+			SizeConstraint = Enum.SizeConstraint.RelativeXX,
+			Rotation = 45,
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			ZIndex = z,
+		}, parent)
+	end
 
-local function findPart(model, name)
-	for _, d in model:GetDescendants() do
-		if d:IsA("BasePart") and d.Name == name then
-			return d
+	-- deep dark sockets with glowing slit eyes, half shut under a heavy brow
+	local SOCKET = C(16, 0, 2)
+	local pupils = {}
+	local function eye(x)
+		local socket = make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(x, 0.33),
+			Size = UDim2.fromScale(0.27, 0.27),
+			BackgroundColor3 = SOCKET,
+			ZIndex = 62,
+		}, face)
+		corner(socket, 1000)
+		local iris = make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.56),
+			Size = UDim2.fromScale(0.56, 0.56),
+			BackgroundColor3 = C(255, 205, 50),
+			ZIndex = 63,
+		}, socket)
+		corner(iris, 1000)
+		make("UIStroke", { Color = C(255, 50, 0), Thickness = 8, Transparency = 0.15 }, iris)
+		local pupil = make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(0.32, 0.9),
+			BackgroundColor3 = Color3.new(0, 0, 0),
+			ZIndex = 64,
+		}, iris)
+		corner(pupil, 1000)
+		table.insert(pupils, pupil)
+		make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.12),
+			Size = UDim2.fromScale(1.35, 0.5),
+			Rotation = x < 0.5 and 20 or -20,
+			BackgroundColor3 = SOCKET,
+			BorderSizePixel = 0,
+			ZIndex = 65,
+		}, socket)
+	end
+	eye(0.3)
+	eye(0.7)
+
+	-- a CanvasGroup so the rotated teeth are clipped to the mouth
+	local mouth = make("CanvasGroup", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.86, 0.1),
+		BackgroundColor3 = C(6, 0, 0),
+		ZIndex = 62,
+	}, face)
+	corner(mouth, 50)
+	local throat = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.55),
+		Size = UDim2.fromScale(0.3, 0.55),
+		BackgroundColor3 = C(90, 0, 10),
+		BackgroundTransparency = 0.6,
+		ZIndex = 63,
+	}, mouth)
+	corner(throat, 1000)
+	local tongue = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 1),
+		Size = UDim2.fromScale(0.46, 0.38),
+		BackgroundColor3 = C(120, 22, 40),
+		ZIndex = 64,
+	}, mouth)
+	corner(tongue, 1000)
+	for _, top in { true, false } do
+		make("Frame", {
+			AnchorPoint = Vector2.new(0, top and 0 or 1),
+			Position = UDim2.fromScale(0, top and 0 or 1),
+			Size = UDim2.fromScale(1, 0.035),
+			SizeConstraint = Enum.SizeConstraint.RelativeXX,
+			BackgroundColor3 = C(150, 30, 46),
+			BorderSizePixel = 0,
+			ZIndex = 65,
+		}, mouth)
+	end
+	-- uneven, yellowed fangs; a fixed seed keeps the same grin every time
+	local rng = Random.new(13)
+	local x = 0
+	while x < 1.05 do
+		local size = rng:NextNumber(0.09, 0.15)
+		local shade = rng:NextInteger(170, 230)
+		tooth(mouth, x + size * 0.35, 0.02, size, C(shade + 15, shade, shade - 60), 66)
+		x += size * 0.72
+	end
+	x = rng:NextNumber(0, 0.04)
+	while x < 1.05 do
+		local size = rng:NextNumber(0.08, 0.13)
+		local shade = rng:NextInteger(170, 230)
+		tooth(mouth, x + size * 0.35, 0.98, size, C(shade + 15, shade, shade - 60), 66)
+		x += size * 0.72
+	end
+
+	-- horizontal tears drawn on glitch frames
+	local TEAR_COLORS = { Color3.new(0, 0, 0), C(255, 40, 40), C(40, 220, 255), C(100, 12, 20) }
+	local tears = {}
+	for _ = 1, 5 do
+		table.insert(tears, make("Frame", {
+			BorderSizePixel = 0,
+			BackgroundTransparency = 0.15,
+			ZIndex = 66,
+			Visible = false,
+		}, scare))
+	end
+
+	-- screen-sized jaws: the gum sits above its teeth so only their points show
+	local function jaw(top)
+		local j = make("Frame", {
+			Size = UDim2.fromScale(1, 0.5),
+			BackgroundTransparency = 1,
+			ZIndex = 67,
+			Visible = false,
+		}, scare)
+		local gum = make("Frame", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = C(130, 18, 34),
+			BorderSizePixel = 0,
+			ZIndex = 69,
+		}, j)
+		-- darker away from the teeth
+		make("UIGradient", {
+			Rotation = top and 90 or -90,
+			Color = ColorSequence.new(C(25, 25, 25), Color3.new(1, 1, 1)),
+		}, gum)
+		-- sized off the jaw's height so the bite looks the same on any screen shape
+		local jx = top and 0 or 0.04
+		while jx < 1.05 do
+			local size = rng:NextNumber(0.28, 0.4)
+			local shade = rng:NextInteger(170, 230)
+			make("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(jx, top and 1 or 0),
+				Size = UDim2.fromScale(size, size),
+				SizeConstraint = Enum.SizeConstraint.RelativeYY,
+				Rotation = 45,
+				BackgroundColor3 = C(shade + 15, shade, shade - 60),
+				BorderSizePixel = 0,
+				ZIndex = 68,
+			}, j)
+			jx += 0.08
 		end
+		return j
 	end
-	return nil
-end
+	local topJaw = jaw(true)
+	local bottomJaw = jaw(false)
+	local TOP_OPEN, TOP_SHUT = -0.7, -0.08
+	local BOTTOM_OPEN, BOTTOM_SHUT = 1.2, 0.58
 
-local function getStage()
-	if stage then
-		return stage
+	local flash = make("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 75,
+	}, scare)
+
+	local eatenText = text(scare, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.7, 0.14),
+		Text = "YOU GOT EATEN!",
+		TextColor3 = C(255, 50, 50),
+		Font = Enum.Font.Creepster,
+		ZIndex = 70,
+		Visible = false,
+	})
+	local textScale = make("UIScale", {}, eatenText)
+
+
+	local function backOut(x)
+		local c1 = 1.70158
+		return 1 + (c1 + 1) * (x - 1) ^ 3 + c1 * (x - 1) ^ 2
 	end
-	local src = ReplicatedStorage:FindFirstChild("ElevatorScare")
-	if not src then
+
+	---------------------------------------------------------------- 3D jumpscare
+	-- The Blender monster (art/props/build_scare.py) lives in
+	-- ReplicatedStorage.ElevatorScare. A copy stands far above the map; for the
+	-- scare the camera is pointed at it, rushes into the mouth and the doors slam
+	-- shut on it. If the model is missing, the 2D face plays.
+	-- It is lit by Lighting.Ambient only: point lights this far from the
+	-- character take longer than the whole scare to show up.
+
+	local ContentProvider = game:GetService("ContentProvider")
+
+	local STUD = 1 / 0.28 -- studs per metre the model was built in
+	local STAGE_AT = CFrame.new(0, 4000, 0)
+
+	local stage -- set up once, the first time the model is there
+
+	local function findPart(model, name)
+		for _, d in model:GetDescendants() do
+			if d:IsA("BasePart") and d.Name == name then
+				return d
+			end
+		end
 		return nil
 	end
-	local m = src:Clone()
-	m.Name = "ScareStage"
-	m:PivotTo(STAGE_AT)
-	for _, d in m:GetDescendants() do
-		if d:IsA("BasePart") then
-			d.Anchored = true
-			d.CanCollide = false
-			d.CanQuery = false
-			d.CanTouch = false
+
+	local function getStage()
+		if stage then
+			return stage
 		end
+		local src = ReplicatedStorage:FindFirstChild("ElevatorScare")
+		if not src then
+			return nil
+		end
+		local m = src:Clone()
+		m.Name = "ScareStage"
+		m:PivotTo(STAGE_AT)
+		for _, d in m:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.Anchored = true
+				d.CanCollide = false
+				d.CanQuery = false
+				d.CanTouch = false
+			end
+		end
+		local doorL, doorR, throat = findPart(m, "DoorL"), findPart(m, "DoorR"), findPart(m, "Throat")
+		if not (doorL and doorR and throat) then
+			warn("[BrokenElevator] ElevatorScare is missing DoorL/DoorR/Throat; using the 2D scare")
+			m:Destroy()
+			return nil
+		end
+		-- work out the monster's frame from its parts, so the import's pivot doesn't matter
+		local mid = (doorL.Position + doorR.Position) / 2
+		local side = (doorR.Position - doorL.Position) * Vector3.new(1, 0, 1)
+		local out = (mid - throat.Position) * Vector3.new(1, 0, 1)
+		side, out = side.Unit, out.Unit
+		local s = {
+			model = m,
+			mid = mid,
+			side = side,
+			out = out,
+			doorL = doorL,
+			doorR = doorR,
+			doorLShut = doorL.CFrame,
+			doorRShut = doorR.CFrame,
+			doorSlide = 0.67 * STUD, -- each door slides this far into the wall
+			needle = findPart(m, "Needle"),
+			tongue = findPart(m, "Tongue"),
+			pupils = findPart(m, "Pupils"),
+		}
+		s.needleBase = s.needle and s.needle.CFrame
+		s.tongueBase = s.tongue and s.tongue.CFrame
+		s.pupilsBase = s.pupils and s.pupils.CFrame
+		m.Parent = workspace
+		stage = s
+		-- fetch the textures now so they don't pop in during the scare
+		task.spawn(function()
+			pcall(ContentProvider.PreloadAsync, ContentProvider, { m })
+		end)
+		return s
 	end
-	local doorL, doorR, throat = findPart(m, "DoorL"), findPart(m, "DoorR"), findPart(m, "Throat")
-	if not (doorL and doorR and throat) then
-		warn("[BrokenElevator] ElevatorScare is missing DoorL/DoorR/Throat; using the 2D scare")
-		m:Destroy()
-		return nil
-	end
-	-- work out the monster's frame from its parts, so the import's pivot doesn't matter
-	local mid = (doorL.Position + doorR.Position) / 2
-	local side = (doorR.Position - doorL.Position) * Vector3.new(1, 0, 1)
-	local out = (mid - throat.Position) * Vector3.new(1, 0, 1)
-	side, out = side.Unit, out.Unit
-	local s = {
-		model = m,
-		mid = mid,
-		side = side,
-		out = out,
-		doorL = doorL,
-		doorR = doorR,
-		doorLShut = doorL.CFrame,
-		doorRShut = doorR.CFrame,
-		doorSlide = 0.67 * STUD, -- each door slides this far into the wall
-		needle = findPart(m, "Needle"),
-		tongue = findPart(m, "Tongue"),
-		pupils = findPart(m, "Pupils"),
+
+	-- the model can arrive after this script starts
+	task.spawn(function()
+		if ReplicatedStorage:WaitForChild("ElevatorScare", 60) then
+			getStage()
+		end
+	end)
+
+	-- scare lighting: dark, foggy and contrasty (the place's own bloom makes the eyes glow)
+	local scareFx = {
+		make("ColorCorrectionEffect", { Name = "ScareGrade", Enabled = false, Contrast = 0.25, Saturation = 0.1, TintColor = C(255, 235, 230) }, Lighting),
 	}
-	s.needleBase = s.needle and s.needle.CFrame
-	s.tongueBase = s.tongue and s.tongue.CFrame
-	s.pupilsBase = s.pupils and s.pupils.CFrame
-	m.Parent = workspace
-	stage = s
-	-- fetch the textures now so they don't pop in during the scare
-	task.spawn(function()
-		pcall(ContentProvider.PreloadAsync, ContentProvider, { m })
-	end)
-	return s
-end
+	local SCARE_AMBIENT = C(150, 104, 92)
+	local LIGHTING_KEYS = { "Ambient", "OutdoorAmbient", "Brightness", "FogColor", "FogStart", "FogEnd", "ExposureCompensation" }
 
--- the model can arrive after this script starts
-task.spawn(function()
-	if ReplicatedStorage:WaitForChild("ElevatorScare", 60) then
-		getStage()
-	end
-end)
-
--- scare lighting: dark, foggy and contrasty (the place's own bloom makes the eyes glow)
-local scareFx = {
-	make("ColorCorrectionEffect", { Name = "ScareGrade", Enabled = false, Contrast = 0.25, Saturation = 0.1, TintColor = C(255, 235, 230) }, Lighting),
-}
-local SCARE_AMBIENT = C(150, 104, 92)
-local LIGHTING_KEYS = { "Ambient", "OutdoorAmbient", "Brightness", "FogColor", "FogStart", "FogEnd", "ExposureCompensation" }
-
-local function play3D(s)
-	local cam = workspace.CurrentCamera
-	local saved = {}
-	for _, k in LIGHTING_KEYS do
-		saved[k] = Lighting[k]
-	end
-	local savedCam = { type = cam.CameraType, fov = cam.FieldOfView }
-	Lighting.Ambient = SCARE_AMBIENT
-	Lighting.OutdoorAmbient = C(70, 46, 40)
-	Lighting.Brightness = 0
-	Lighting.FogColor = Color3.new(0, 0, 0)
-	Lighting.FogStart = 12
-	Lighting.FogEnd = 48
-	Lighting.ExposureCompensation = 0.5
-	for _, fx in scareFx do
-		fx.Enabled = true
-	end
-	cam.CameraType = Enum.CameraType.Scriptable
-
-	scare.BackgroundTransparency = 1
-	scare.Visible = true
-	face.Visible = false -- the 2D face and jaws belong to the fallback
-	topJaw.Visible = false
-	bottomJaw.Visible = false
-	flash.BackgroundColor3 = Color3.new(1, 1, 1)
-	flash.BackgroundTransparency = 0
-
-	local up = Vector3.yAxis
-	local CREEP_END, SLAM_AT, BITE_AT = 0.82, 0.96, 1.08
-	local doorOpen = function(k) -- 0 shut .. 1 open
-		s.doorL.CFrame = s.doorLShut + (-s.side) * s.doorSlide * k
-		s.doorR.CFrame = s.doorRShut + s.side * s.doorSlide * k
-	end
-	local t0 = os.clock()
-	local calmed = false
-	while true do
-		local t = os.clock() - t0
-		if t >= BITE_AT then
-			break
-		end
-		-- the doors burst open, then slam shut on you at the end
-		if t < 0.14 then
-			doorOpen(backOut(t / 0.14))
-		elseif t < SLAM_AT then
-			doorOpen(1 + 0.02 * math.sin(t * 50))
-		else
-			doorOpen(1 - ((t - SLAM_AT) / (BITE_AT - SLAM_AT)) ^ 2)
-		end
-		-- the camera creeps closer, then rushes right up to the doorway
-		local dist, h, fov, shake
-		if t < CREEP_END then
-			local k = t / CREEP_END
-			dist = 8.5 - 2.5 * k
-			h = 1.3 - 0.2 * k
-			fov = 70 + 10 * k
-			shake = if t < 0.3 then 1.4 else 0.5
-		else
-			local k = math.clamp((t - CREEP_END) / (SLAM_AT - CREEP_END), 0, 1) ^ 2
-			dist = 6 - 4.6 * k
-			h = 1.1 - 0.6 * k
-			fov = 80 + 12 * k
-			shake = 2.2
-		end
-		local eye = s.mid + s.out * dist + up * h
-		local target = s.mid - s.out * 3 + up * 0.3
-		local jitter = CFrame.Angles(math.rad(math.random(-10, 10) / 10 * shake), math.rad(math.random(-10, 10) / 10 * shake),
-			math.rad(math.random(-10, 10) / 10 * shake * 0.6))
-		cam.CFrame = CFrame.lookAt(eye, target) * jitter
-		cam.Focus = CFrame.new(s.mid) -- render detail centres on Focus, not the camera
-		cam.FieldOfView = fov
-		-- the dial needle thrashes, the eyes twitch, the tongue licks
-		if s.needle then
-			local a = math.sin(t * 31) * 1.3 + math.random(-10, 10) / 40
-			local p = s.needleBase.Position
-			s.needle.CFrame = CFrame.new(p) * CFrame.fromAxisAngle(s.out, a) * (s.needleBase - p)
-		end
-		if s.pupils then
-			s.pupils.CFrame = s.pupilsBase + s.side * math.random(-10, 10) / 100 + up * math.random(-6, 6) / 100
-		end
-		if s.tongue then
-			local hinge = s.tongueBase.Position - s.out * 1.75 * STUD -- its root, back in the throat
-			local a = 0.07 * math.sin(t * 9)
-			s.tongue.CFrame = CFrame.new(hinge) * CFrame.fromAxisAngle(s.side, a) * (s.tongueBase - hinge)
-		end
-		-- the light buzzes and now and then nearly dies
-		local k = if math.random() < 0.06 then 0.3 else 0.85 + math.random() * 0.3
-		Lighting.Ambient = SCARE_AMBIENT:Lerp(Color3.new(0, 0, 0), 1 - math.min(k, 1))
-		-- odd torn frames, like a broken camera feed
-		local glitch = math.random() < 0.07
-		for _, bar in tears do
-			bar.Visible = glitch and math.random() < 0.7
-			if bar.Visible then
-				bar.Position = UDim2.fromScale(0, math.random())
-				bar.Size = UDim2.fromScale(1, 0.01 + math.random() * 0.04)
-				bar.BackgroundColor3 = TEAR_COLORS[math.random(#TEAR_COLORS)]
-			end
-		end
-		flash.BackgroundTransparency = math.clamp(t / 0.16, 0, 1)
-		if not calmed and t > 0.3 then
-			calmed = true
-			rumble(0.45)
-		end
-		RunService.RenderStepped:Wait()
-	end
-
-	-- the bite: black, then put the world back behind it
-	scare.BackgroundColor3 = Color3.new(0, 0, 0)
-	scare.BackgroundTransparency = 0
-	for _, bar in tears do
-		bar.Visible = false
-	end
-	doorOpen(0)
-	if s.needle then
-		s.needle.CFrame = s.needleBase
-	end
-	if s.pupils then
-		s.pupils.CFrame = s.pupilsBase
-	end
-	if s.tongue then
-		s.tongue.CFrame = s.tongueBase
-	end
-	for _, fx in scareFx do
-		fx.Enabled = false
-	end
-	for k, v in saved do
-		Lighting[k] = v
-	end
-	cam.FieldOfView = savedCam.fov
-	cam.CameraType = if savedCam.type == Enum.CameraType.Scriptable then Enum.CameraType.Custom else savedCam.type
-	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-	if hum then
-		cam.CameraSubject = hum
-	end
-end
-
-local function play2D()
-	scare.BackgroundColor3 = SCARE_RED
-	scare.BackgroundTransparency = 0
-	scare.Visible = true
-	face.Visible = true
-	topJaw.Visible = true
-	bottomJaw.Visible = true
-	topJaw.Position = UDim2.fromScale(0, TOP_OPEN)
-	bottomJaw.Position = UDim2.fromScale(0, BOTTOM_OPEN)
-	flash.BackgroundColor3 = Color3.new(1, 1, 1)
-	flash.BackgroundTransparency = 0
-
-	local t0 = os.clock()
-	local calmed = false
-	while true do
-		local t = os.clock() - t0
-		if t >= CHOMP_AT then
-			break
-		end
-		-- size: slam in, creep closer, then rush in so the mouth fills the screen
-		local s, y = 1.35, 0.55
-		if t < 0.14 then
-			s = 0.55 + 0.55 * backOut(t / 0.14)
-		elseif t < LUNGE_AT then
-			s = 1.1 + 0.25 * (t - 0.14) / (LUNGE_AT - 0.14)
-		else
-			local k = ((t - LUNGE_AT) / (CHOMP_AT - LUNGE_AT)) ^ 2
-			s = 1.35 + 2.2 * k
-			y = 0.55 - 0.7 * k
-		end
-		faceScale.Scale = s
-		-- the jaw drops open and quivers; the pupils shrink to slits
-		local open = 0.1 + 0.32 * backOut(math.clamp((t - 0.03) / 0.2, 0, 1)) + 0.025 * math.sin(t * 45)
-		mouth.Size = UDim2.fromScale(0.86, open)
-		local pw = 0.32 - 0.24 * math.clamp(t / 0.18, 0, 1)
-		for _, p in pupils do
-			p.Size = UDim2.fromScale(pw, 0.9)
-		end
-		-- shake, with the odd glitch frame that tears the picture sideways
-		local amp = if t < 0.3 then 36 elseif t < LUNGE_AT then 18 else 44
-		local dx, dy = math.random(-amp, amp), math.random(-amp, amp)
-		local glitch = math.random() < 0.12
-		if glitch then
-			dx += math.random(-140, 140)
-		end
-		face.Position = UDim2.new(0.5, dx, y, dy)
-		face.Rotation = math.random(-40, 40) / 10
-		for _, bar in tears do
-			bar.Visible = glitch and math.random() < 0.7
-			if bar.Visible then
-				bar.Position = UDim2.fromScale(0, math.random())
-				bar.Size = UDim2.fromScale(1, 0.01 + math.random() * 0.05)
-				bar.BackgroundColor3 = TEAR_COLORS[math.random(#TEAR_COLORS)]
-			end
-		end
-		flash.BackgroundTransparency = math.clamp(t / 0.16, 0, 1)
-		local jk = math.clamp((t - JAWS_AT) / (CHOMP_AT - JAWS_AT), 0, 1) ^ 2
-		topJaw.Position = UDim2.fromScale(0, TOP_OPEN + (TOP_SHUT - TOP_OPEN) * jk)
-		bottomJaw.Position = UDim2.fromScale(0, BOTTOM_OPEN + (BOTTOM_SHUT - BOTTOM_OPEN) * jk)
-		if not calmed and t > 0.3 then
-			calmed = true
-			rumble(0.45)
-		end
-		RunService.RenderStepped:Wait()
-	end
-
-	for _, bar in tears do
-		bar.Visible = false
-	end
-	face.Visible = false
-	scare.BackgroundColor3 = Color3.new(0, 0, 0)
-	local t1 = os.clock()
-	while os.clock() - t1 < 0.16 do
-		local ox = math.random(-22, 22)
-		topJaw.Position = UDim2.new(0, ox, TOP_SHUT, math.random(-12, 12))
-		bottomJaw.Position = UDim2.new(0, ox, BOTTOM_SHUT, math.random(-12, 12))
-		RunService.RenderStepped:Wait()
-	end
-	topJaw.Visible = false
-	bottomJaw.Visible = false
-end
-
-local scaring = false
-Remotes.Jumpscare.OnClientEvent:Connect(function(_cause)
-	if scaring then
-		return
-	end
-	scaring = true
-	-- one roar stacked three ways: raw, a pitched-up screech and a sub rumble
-	local roar = Config.Sounds.ScaryRoar
-	Audio.oneShot2DFx(SoundService, roar, { volume = 4, distortion = 0.5, life = 6 })
-	Audio.oneShot2DFx(SoundService, roar, { volume = 2.5, speed = 1.6, distortion = 0.7, life = 4 })
-	Audio.oneShot2DFx(SoundService, roar, { volume = 4, speed = 0.5, distortion = 0.3, life = 10 })
-	rumble(1)
-	eatenText.Visible = false
-
-	local s = getStage()
-	local ok, err = pcall(function()
-		if s then
-			play3D(s)
-		else
-			play2D()
-		end
-	end)
-	if not ok then
-		warn("[BrokenElevator] jumpscare failed: " .. tostring(err))
+	local function play3D(s)
 		local cam = workspace.CurrentCamera
-		cam.CameraType = Enum.CameraType.Custom
-		cam.FieldOfView = 70
-	end
+		local saved = {}
+		for _, k in LIGHTING_KEYS do
+			saved[k] = Lighting[k]
+		end
+		local savedCam = { type = cam.CameraType, fov = cam.FieldOfView }
+		Lighting.Ambient = SCARE_AMBIENT
+		Lighting.OutdoorAmbient = C(70, 46, 40)
+		Lighting.Brightness = 0
+		Lighting.FogColor = Color3.new(0, 0, 0)
+		Lighting.FogStart = 12
+		Lighting.FogEnd = 48
+		Lighting.ExposureCompensation = 0.5
+		for _, fx in scareFx do
+			fx.Enabled = true
+		end
+		cam.CameraType = Enum.CameraType.Scriptable
 
-	-- CHOMP
-	scare.Visible = true
-	scare.BackgroundColor3 = Color3.new(0, 0, 0)
-	scare.BackgroundTransparency = 0
-	Audio.oneShot2DFx(SoundService, Config.Sounds.ScaryRoar, { volume = 5, speed = 0.35, distortion = 0.85, life = 8 })
-	rumble(1)
-	flash.BackgroundColor3 = C(170, 0, 0)
-	flash.BackgroundTransparency = 0.25
-	TweenService:Create(flash, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
+		scare.BackgroundTransparency = 1
+		scare.Visible = true
+		face.Visible = false -- the 2D face and jaws belong to the fallback
+		topJaw.Visible = false
+		bottomJaw.Visible = false
+		flash.BackgroundColor3 = Color3.new(1, 1, 1)
+		flash.BackgroundTransparency = 0
 
-	-- a beat of black, then the words slam in
-	task.wait(0.3)
-	rumble(0)
-	eatenText.Visible = true
-	textScale.Scale = 2.6
-	TweenService:Create(textScale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-	task.spawn(function()
-		local t2 = os.clock()
-		while eatenText.Visible and os.clock() - t2 < 0.6 do
-			local fade = 1 - (os.clock() - t2) / 0.6
-			local a = math.floor(14 * fade)
-			eatenText.Position = UDim2.new(0.5, math.random(-a, a), 0.5, math.random(-a, a))
-			eatenText.Rotation = math.random(-30, 30) / 10 * fade
+		local up = Vector3.yAxis
+		local CREEP_END, SLAM_AT, BITE_AT = 0.82, 0.96, 1.08
+		local doorOpen = function(k) -- 0 shut .. 1 open
+			s.doorL.CFrame = s.doorLShut + (-s.side) * s.doorSlide * k
+			s.doorR.CFrame = s.doorRShut + s.side * s.doorSlide * k
+		end
+		local t0 = os.clock()
+		local calmed = false
+		while true do
+			local t = os.clock() - t0
+			if t >= BITE_AT then
+				break
+			end
+			-- the doors burst open, then slam shut on you at the end
+			if t < 0.14 then
+				doorOpen(backOut(t / 0.14))
+			elseif t < SLAM_AT then
+				doorOpen(1 + 0.02 * math.sin(t * 50))
+			else
+				doorOpen(1 - ((t - SLAM_AT) / (BITE_AT - SLAM_AT)) ^ 2)
+			end
+			-- the camera creeps closer, then rushes right up to the doorway
+			local dist, h, fov, shake
+			if t < CREEP_END then
+				local k = t / CREEP_END
+				dist = 8.5 - 2.5 * k
+				h = 1.3 - 0.2 * k
+				fov = 70 + 10 * k
+				shake = if t < 0.3 then 1.4 else 0.5
+			else
+				local k = math.clamp((t - CREEP_END) / (SLAM_AT - CREEP_END), 0, 1) ^ 2
+				dist = 6 - 4.6 * k
+				h = 1.1 - 0.6 * k
+				fov = 80 + 12 * k
+				shake = 2.2
+			end
+			local eye = s.mid + s.out * dist + up * h
+			local target = s.mid - s.out * 3 + up * 0.3
+			local jitter = CFrame.Angles(math.rad(math.random(-10, 10) / 10 * shake), math.rad(math.random(-10, 10) / 10 * shake),
+				math.rad(math.random(-10, 10) / 10 * shake * 0.6))
+			cam.CFrame = CFrame.lookAt(eye, target) * jitter
+			cam.Focus = CFrame.new(s.mid) -- render detail centres on Focus, not the camera
+			cam.FieldOfView = fov
+			-- the dial needle thrashes, the eyes twitch, the tongue licks
+			if s.needle then
+				local a = math.sin(t * 31) * 1.3 + math.random(-10, 10) / 40
+				local p = s.needleBase.Position
+				s.needle.CFrame = CFrame.new(p) * CFrame.fromAxisAngle(s.out, a) * (s.needleBase - p)
+			end
+			if s.pupils then
+				s.pupils.CFrame = s.pupilsBase + s.side * math.random(-10, 10) / 100 + up * math.random(-6, 6) / 100
+			end
+			if s.tongue then
+				local hinge = s.tongueBase.Position - s.out * 1.75 * STUD -- its root, back in the throat
+				local a = 0.07 * math.sin(t * 9)
+				s.tongue.CFrame = CFrame.new(hinge) * CFrame.fromAxisAngle(s.side, a) * (s.tongueBase - hinge)
+			end
+			-- the light buzzes and now and then nearly dies
+			local k = if math.random() < 0.06 then 0.3 else 0.85 + math.random() * 0.3
+			Lighting.Ambient = SCARE_AMBIENT:Lerp(Color3.new(0, 0, 0), 1 - math.min(k, 1))
+			-- odd torn frames, like a broken camera feed
+			local glitch = math.random() < 0.07
+			for _, bar in tears do
+				bar.Visible = glitch and math.random() < 0.7
+				if bar.Visible then
+					bar.Position = UDim2.fromScale(0, math.random())
+					bar.Size = UDim2.fromScale(1, 0.01 + math.random() * 0.04)
+					bar.BackgroundColor3 = TEAR_COLORS[math.random(#TEAR_COLORS)]
+				end
+			end
+			flash.BackgroundTransparency = math.clamp(t / 0.16, 0, 1)
+			if not calmed and t > 0.3 then
+				calmed = true
+				rumble(0.45)
+			end
 			RunService.RenderStepped:Wait()
 		end
-		eatenText.Position = UDim2.fromScale(0.5, 0.5)
-		eatenText.Rotation = 0
-	end)
 
-	-- stays black until the next character spawns (or a few seconds pass)
-	local t3 = os.clock()
-	local spawned = false
-	local conn = player.CharacterAdded:Connect(function()
-		spawned = true
-	end)
-	while not spawned and os.clock() - t3 < Config.RespawnTime + 3 do
-		task.wait(0.1)
+		-- the bite: black, then put the world back behind it
+		scare.BackgroundColor3 = Color3.new(0, 0, 0)
+		scare.BackgroundTransparency = 0
+		for _, bar in tears do
+			bar.Visible = false
+		end
+		doorOpen(0)
+		if s.needle then
+			s.needle.CFrame = s.needleBase
+		end
+		if s.pupils then
+			s.pupils.CFrame = s.pupilsBase
+		end
+		if s.tongue then
+			s.tongue.CFrame = s.tongueBase
+		end
+		for _, fx in scareFx do
+			fx.Enabled = false
+		end
+		for k, v in saved do
+			Lighting[k] = v
+		end
+		cam.FieldOfView = savedCam.fov
+		cam.CameraType = if savedCam.type == Enum.CameraType.Scriptable then Enum.CameraType.Custom else savedCam.type
+		local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if hum then
+			cam.CameraSubject = hum
+		end
 	end
-	conn:Disconnect()
-	task.wait(0.4)
-	TweenService:Create(scare, TweenInfo.new(0.8), { BackgroundTransparency = 1 }):Play()
-	task.wait(0.8)
-	scare.Visible = false
-	scare.BackgroundColor3 = SCARE_RED
-	eatenText.Visible = false
-	faceScale.Scale = 1
-	face.Position = UDim2.fromScale(0.5, 0.55)
-	face.Rotation = 0
-	scaring = false
-end)
+
+	local function play2D()
+		scare.BackgroundColor3 = SCARE_RED
+		scare.BackgroundTransparency = 0
+		scare.Visible = true
+		face.Visible = true
+		topJaw.Visible = true
+		bottomJaw.Visible = true
+		topJaw.Position = UDim2.fromScale(0, TOP_OPEN)
+		bottomJaw.Position = UDim2.fromScale(0, BOTTOM_OPEN)
+		flash.BackgroundColor3 = Color3.new(1, 1, 1)
+		flash.BackgroundTransparency = 0
+
+		local t0 = os.clock()
+		local calmed = false
+		while true do
+			local t = os.clock() - t0
+			if t >= CHOMP_AT then
+				break
+			end
+			-- size: slam in, creep closer, then rush in so the mouth fills the screen
+			local s, y = 1.35, 0.55
+			if t < 0.14 then
+				s = 0.55 + 0.55 * backOut(t / 0.14)
+			elseif t < LUNGE_AT then
+				s = 1.1 + 0.25 * (t - 0.14) / (LUNGE_AT - 0.14)
+			else
+				local k = ((t - LUNGE_AT) / (CHOMP_AT - LUNGE_AT)) ^ 2
+				s = 1.35 + 2.2 * k
+				y = 0.55 - 0.7 * k
+			end
+			faceScale.Scale = s
+			-- the jaw drops open and quivers; the pupils shrink to slits
+			local open = 0.1 + 0.32 * backOut(math.clamp((t - 0.03) / 0.2, 0, 1)) + 0.025 * math.sin(t * 45)
+			mouth.Size = UDim2.fromScale(0.86, open)
+			local pw = 0.32 - 0.24 * math.clamp(t / 0.18, 0, 1)
+			for _, p in pupils do
+				p.Size = UDim2.fromScale(pw, 0.9)
+			end
+			-- shake, with the odd glitch frame that tears the picture sideways
+			local amp = if t < 0.3 then 36 elseif t < LUNGE_AT then 18 else 44
+			local dx, dy = math.random(-amp, amp), math.random(-amp, amp)
+			local glitch = math.random() < 0.12
+			if glitch then
+				dx += math.random(-140, 140)
+			end
+			face.Position = UDim2.new(0.5, dx, y, dy)
+			face.Rotation = math.random(-40, 40) / 10
+			for _, bar in tears do
+				bar.Visible = glitch and math.random() < 0.7
+				if bar.Visible then
+					bar.Position = UDim2.fromScale(0, math.random())
+					bar.Size = UDim2.fromScale(1, 0.01 + math.random() * 0.05)
+					bar.BackgroundColor3 = TEAR_COLORS[math.random(#TEAR_COLORS)]
+				end
+			end
+			flash.BackgroundTransparency = math.clamp(t / 0.16, 0, 1)
+			local jk = math.clamp((t - JAWS_AT) / (CHOMP_AT - JAWS_AT), 0, 1) ^ 2
+			topJaw.Position = UDim2.fromScale(0, TOP_OPEN + (TOP_SHUT - TOP_OPEN) * jk)
+			bottomJaw.Position = UDim2.fromScale(0, BOTTOM_OPEN + (BOTTOM_SHUT - BOTTOM_OPEN) * jk)
+			if not calmed and t > 0.3 then
+				calmed = true
+				rumble(0.45)
+			end
+			RunService.RenderStepped:Wait()
+		end
+
+		for _, bar in tears do
+			bar.Visible = false
+		end
+		face.Visible = false
+		scare.BackgroundColor3 = Color3.new(0, 0, 0)
+		local t1 = os.clock()
+		while os.clock() - t1 < 0.16 do
+			local ox = math.random(-22, 22)
+			topJaw.Position = UDim2.new(0, ox, TOP_SHUT, math.random(-12, 12))
+			bottomJaw.Position = UDim2.new(0, ox, BOTTOM_SHUT, math.random(-12, 12))
+			RunService.RenderStepped:Wait()
+		end
+		topJaw.Visible = false
+		bottomJaw.Visible = false
+	end
+
+	Remotes.Jumpscare.OnClientEvent:Connect(function(_cause)
+		if scaring then
+			return
+		end
+		scaring = true
+		-- one roar stacked three ways: raw, a pitched-up screech and a sub rumble
+		local roar = Config.Sounds.ScaryRoar
+		Audio.oneShot2DFx(SoundService, roar, { volume = 4, distortion = 0.5, life = 6 })
+		Audio.oneShot2DFx(SoundService, roar, { volume = 2.5, speed = 1.6, distortion = 0.7, life = 4 })
+		Audio.oneShot2DFx(SoundService, roar, { volume = 4, speed = 0.5, distortion = 0.3, life = 10 })
+		rumble(1)
+		eatenText.Visible = false
+
+		local s = getStage()
+		local ok, err = pcall(function()
+			if s then
+				play3D(s)
+			else
+				play2D()
+			end
+		end)
+		if not ok then
+			warn("[BrokenElevator] jumpscare failed: " .. tostring(err))
+			local cam = workspace.CurrentCamera
+			cam.CameraType = Enum.CameraType.Custom
+			cam.FieldOfView = 70
+		end
+
+		-- CHOMP
+		scare.Visible = true
+		scare.BackgroundColor3 = Color3.new(0, 0, 0)
+		scare.BackgroundTransparency = 0
+		Audio.oneShot2DFx(SoundService, Config.Sounds.ScaryRoar, { volume = 5, speed = 0.35, distortion = 0.85, life = 8 })
+		rumble(1)
+		flash.BackgroundColor3 = C(170, 0, 0)
+		flash.BackgroundTransparency = 0.25
+		TweenService:Create(flash, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
+
+		-- a beat of black, then the words slam in
+		task.wait(0.3)
+		rumble(0)
+		eatenText.Visible = true
+		textScale.Scale = 2.6
+		TweenService:Create(textScale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+		task.spawn(function()
+			local t2 = os.clock()
+			while eatenText.Visible and os.clock() - t2 < 0.6 do
+				local fade = 1 - (os.clock() - t2) / 0.6
+				local a = math.floor(14 * fade)
+				eatenText.Position = UDim2.new(0.5, math.random(-a, a), 0.5, math.random(-a, a))
+				eatenText.Rotation = math.random(-30, 30) / 10 * fade
+				RunService.RenderStepped:Wait()
+			end
+			eatenText.Position = UDim2.fromScale(0.5, 0.5)
+			eatenText.Rotation = 0
+		end)
+
+		-- stays black until the next character spawns (or a few seconds pass)
+		local t3 = os.clock()
+		local spawned = false
+		local conn = player.CharacterAdded:Connect(function()
+			spawned = true
+		end)
+		while not spawned and os.clock() - t3 < Config.RespawnTime + 3 do
+			task.wait(0.1)
+		end
+		conn:Disconnect()
+		task.wait(0.4)
+		TweenService:Create(scare, TweenInfo.new(0.8), { BackgroundTransparency = 1 }):Play()
+		task.wait(0.8)
+		scare.Visible = false
+		scare.BackgroundColor3 = SCARE_RED
+		eatenText.Visible = false
+		faceScale.Scale = 1
+		face.Position = UDim2.fromScale(0.5, 0.55)
+		face.Rotation = 0
+		scaring = false
+	end)
+end
 
 ---------------------------------------------------------------- evil elevator build-up
 -- Elevator.luau (server) sends Remotes.Dread while an evil car comes to this
@@ -1602,10 +1759,12 @@ player.CharacterRemoving:Connect(dreadEnd)
 
 ---------------------------------------------------------------- shaft warning
 
+-- A dim red glow at the screen edges, and a banner of hazard tape with the
+-- warning and an LCD countdown. It turns green when you're safe in a vent.
 local warnFrame = make("Frame", {
 	Name = "ShaftWarning",
 	Size = UDim2.fromScale(1, 1),
-	BackgroundColor3 = C(255, 0, 0),
+	BackgroundColor3 = T.rust,
 	BackgroundTransparency = 1,
 	ZIndex = 20,
 	Visible = false,
@@ -1613,38 +1772,66 @@ local warnFrame = make("Frame", {
 make("UIGradient", {
 	Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.2),
-		NumberSequenceKeypoint.new(0.25, 1),
-		NumberSequenceKeypoint.new(0.75, 1),
+		NumberSequenceKeypoint.new(0.2, 1),
+		NumberSequenceKeypoint.new(0.8, 1),
 		NumberSequenceKeypoint.new(1, 0.2),
 	}),
 }, warnFrame)
-local warnText = text(gui, {
+local warnBanner = make("Frame", {
+	Name = "ShaftBanner",
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.3),
-	Size = UDim2.fromScale(0.7, 0.09),
+	Size = UDim2.new(0.92, 0, 0, 72),
+	BackgroundColor3 = T.plate,
+	BackgroundTransparency = 0.12,
+	BorderSizePixel = 0,
+	ZIndex = 21,
+	Visible = false,
+}, gui)
+make("UISizeConstraint", { MaxSize = Vector2.new(620, 72) }, warnBanner)
+local warnTapes = {
+	Theme.hazard(warnBanner, { Size = UDim2.new(1, 0, 0, 8), ZIndex = 22 }, 80),
+	Theme.hazard(warnBanner, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 8), ZIndex = 22 }, 80),
+}
+local warnText = maxText(text(warnBanner, {
+	Position = UDim2.fromOffset(16, 14),
+	Size = UDim2.new(1, -96, 1, -28),
 	Text = "",
-	TextColor3 = C(255, 70, 60),
-	TextStrokeTransparency = 0,
-	Font = Enum.Font.GothamBlack,
-	ZIndex = 21,
-	Visible = false,
+	TextColor3 = T.rust,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	FontFace = F.signBold,
+	ZIndex = 22,
+}), 28)
+local warnCount = text(warnBanner, {
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(1, -14, 0.5, 0),
+	Size = UDim2.fromOffset(58, 40),
+	BackgroundTransparency = 0,
+	BackgroundColor3 = T.inset,
+	TextColor3 = T.amber,
+	FontFace = F.lcd,
+	ZIndex = 22,
 })
+corner(warnCount, 3)
+make("UIStroke", { Color = T.brassDim, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, warnCount)
+make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }, warnCount)
 -- how to get off the ladder: humanoids can't shimmy sideways, so you jump
-local warnHint = text(gui, {
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.37),
-	Size = UDim2.fromScale(0.5, 0.05),
-	Text = "JUMP TOWARD A VENT!",
-	TextColor3 = C(255, 235, 200),
-	TextStrokeTransparency = 0,
-	Font = Enum.Font.GothamBlack,
+local warnHint = maxText(text(gui, {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0.3, 44),
+	Size = UDim2.new(0.8, 0, 0, 26),
+	Text = "Jump toward a vent!",
+	TextColor3 = T.cream,
+	TextStrokeTransparency = 0.4,
+	FontFace = F.type,
 	ZIndex = 21,
 	Visible = false,
-})
+}), 22)
 
--- marker that points at the nearest vent: sits over it when on screen,
--- clings to the screen edge with an arrow when it isn't
-local VENT_GREEN = C(60, 255, 120)
+-- marker that points at the nearest vent, styled like a green emergency
+-- sign: sits over it when on screen, clings to the screen edge with an arrow
+-- when it isn't
+local VENT_GREEN = T.exitLit
 local ventMarker = make("Frame", {
 	Name = "VentMarker",
 	AnchorPoint = Vector2.new(0.5, 0.5),
@@ -1656,21 +1843,26 @@ local ventMarker = make("Frame", {
 local ventArrow = text(ventMarker, {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.3),
-	Size = UDim2.fromOffset(64, 64),
+	Size = UDim2.fromOffset(52, 52),
 	Text = "▼",
 	TextColor3 = VENT_GREEN,
-	TextStrokeTransparency = 0,
+	TextStrokeTransparency = 0.3,
+	Font = Enum.Font.GothamBlack,
 	ZIndex = 23,
 })
 local ventLabel = text(ventMarker, {
 	AnchorPoint = Vector2.new(0.5, 0),
 	Position = UDim2.fromScale(0.5, 0.6),
-	Size = UDim2.new(1, 0, 0.36, 0),
-	TextColor3 = VENT_GREEN,
-	TextStrokeTransparency = 0,
-	Font = Enum.Font.GothamBlack,
+	Size = UDim2.new(0.66, 0, 0.3, 0),
+	BackgroundTransparency = 0.05,
+	BackgroundColor3 = T.exit,
+	TextColor3 = C(240, 255, 240),
+	FontFace = F.signBold,
 	ZIndex = 23,
 })
+corner(ventLabel, 3)
+make("UIStroke", { Color = C(220, 255, 225), Thickness = 1.5, Transparency = 0.35, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, ventLabel)
+make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6) }, ventLabel)
 
 local function inBox(box, pos, margin)
 	local p = box.cf:PointToObjectSpace(pos)
@@ -1682,7 +1874,7 @@ local function placeVentMarker(target, dist, t)
 	local cam = workspace.CurrentCamera
 	local vp = cam.ViewportSize
 	local sp, onScreen = cam:WorldToViewportPoint(target)
-	ventLabel.Text = string.format("VENT  %d", math.floor(dist + 0.5))
+	ventLabel.Text = string.format("VENT  %dm", math.floor(dist + 0.5))
 	if onScreen then
 		-- bob just above the vent, arrow pointing down at it
 		local bob = math.sin(t * 8) * 6
@@ -1712,7 +1904,8 @@ Remotes.ShaftWarning.OnClientEvent:Connect(function(seconds, ventBoxes)
 	warnToken += 1
 	local token = warnToken
 	warnFrame.Visible = true
-	warnText.Visible = true
+	warnBanner.Visible = true
+	local wasSafe = nil
 	local t0 = os.clock()
 	while os.clock() - t0 < seconds and token == warnToken do
 		local t = os.clock() - t0
@@ -1734,58 +1927,70 @@ Remotes.ShaftWarning.OnClientEvent:Connect(function(seconds, ventBoxes)
 			end
 		end
 
+		warnCount.Text = tostring(left)
+		if safe ~= wasSafe then
+			wasSafe = safe
+			for _, tape in warnTapes do
+				tape.setColor(safe and T.exitLit or T.hazard)
+			end
+		end
 		if safe then
-			warnText.Text = "SAFE IN THE VENT! STAY PUT! " .. left
+			warnText.Text = "SAFE IN THE VENT. STAY PUT."
 			warnText.TextColor3 = VENT_GREEN
-			warnFrame.BackgroundColor3 = C(0, 200, 80)
+			warnCount.TextColor3 = T.lcd
+			warnFrame.BackgroundColor3 = T.exit
 			ventMarker.Visible = false
 			warnHint.Visible = false
 		else
-			warnText.Text = "SOMETHING IS COMING! GET IN A VENT! " .. left
-			warnText.TextColor3 = C(255, 70, 60)
-			warnFrame.BackgroundColor3 = C(255, 0, 0)
+			warnText.Text = "SOMETHING IS COMING. GET IN A VENT!"
+			warnText.TextColor3 = T.rust
+			warnCount.TextColor3 = T.amber
+			warnFrame.BackgroundColor3 = T.rust
 			ventMarker.Visible = nearest ~= nil
 			warnHint.Visible = true
 			if nearest then
 				placeVentMarker(nearest.cf.Position, nearestDist, t)
 			end
 		end
-		warnFrame.BackgroundTransparency = 0.55 + 0.35 * math.abs(math.sin(t * 6))
+		warnFrame.BackgroundTransparency = 0.62 + 0.3 * math.abs(math.sin(t * 5))
 		RunService.RenderStepped:Wait()
 	end
 	if token == warnToken then
 		warnFrame.Visible = false
-		warnText.Visible = false
+		warnBanner.Visible = false
 		warnHint.Visible = false
 		ventMarker.Visible = false
-		warnText.TextColor3 = C(255, 70, 60)
-		warnFrame.BackgroundColor3 = C(255, 0, 0)
+		for _, tape in warnTapes do
+			tape.setColor(T.hazard)
+		end
 	end
 end)
 
 ---------------------------------------------------------------- keypad
 
+-- a brass-trimmed steel call panel with round buttons and a green LCD
 local keypad = make("Frame", {
 	Name = "Keypad",
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
 	Size = UDim2.fromOffset(300, 430),
-	BackgroundColor3 = C(28, 30, 34),
 	Visible = false,
 	ZIndex = 30,
 }, gui)
-corner(keypad, 14)
-make("UIStroke", { Color = C(90, 255, 120), Thickness = 2 }, keypad)
+Theme.plate(keypad, { color = C(34, 31, 28), radius = 6, strokeColor = T.brass, thickness = 2, strokeTransparency = 0 })
+Theme.rivets(keypad, 8, 7, 31)
 local display = text(keypad, {
 	Position = UDim2.new(0, 20, 0, 20),
 	Size = UDim2.new(1, -40, 0, 60),
 	BackgroundTransparency = 0,
-	BackgroundColor3 = C(8, 20, 10),
-	TextColor3 = C(90, 255, 120),
-	Font = Enum.Font.Arcade,
+	BackgroundColor3 = T.lcdBg,
+	TextColor3 = T.lcd,
+	FontFace = F.lcd,
 	ZIndex = 31,
 })
-corner(display, 8)
+corner(display, 4)
+make("UIStroke", { Color = T.brassDim, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, display)
+make("UIPadding", { PaddingTop = UDim.new(0, 14), PaddingBottom = UDim.new(0, 14), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, display)
 local entry, needed, keypadFloor = "", 4, 0
 local function refreshDisplay(msg)
 	if msg then
@@ -1824,17 +2029,22 @@ local keys = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "CLR", "0", "OK" }
 for i, k in keys do
 	local col = (i - 1) % 3
 	local row = math.floor((i - 1) / 3)
+	local ring = k == "OK" and T.lcd or (k == "CLR" and T.rust or T.brass)
 	local b = make("TextButton", {
-		Position = UDim2.new(0, 20 + col * 90, 0, 100 + row * 75),
-		Size = UDim2.fromOffset(80, 65),
-		BackgroundColor3 = k == "OK" and C(40, 120, 60) or (k == "CLR" and C(120, 50, 40) or C(55, 58, 64)),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0, 60 + col * 90, 0, 132 + row * 75),
+		Size = UDim2.fromOffset(62, 62),
+		BackgroundColor3 = C(48, 44, 40),
 		Text = k,
-		TextColor3 = Color3.new(1, 1, 1),
-		Font = Enum.Font.GothamBlack,
-		TextScaled = true,
+		TextColor3 = k == "OK" and T.lcd or (k == "CLR" and T.rust or T.cream),
+		FontFace = F.signBold,
+		TextSize = #k > 1 and 20 or 28,
+		AutoButtonColor = true,
 		ZIndex = 31,
 	}, keypad)
-	corner(b, 8)
+	corner(b, 31)
+	make("UIStroke", { Color = ring, Thickness = 2, Transparency = 0.15, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+	make("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), C(140, 140, 140)) }, b)
 	b.Activated:Connect(function()
 		if busy then
 			return
@@ -1854,14 +2064,15 @@ local closeButton = make("TextButton", {
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -6, 0, -36),
 	Size = UDim2.fromOffset(30, 30),
-	BackgroundColor3 = C(120, 40, 40),
+	BackgroundColor3 = T.plate,
 	Text = "X",
-	TextColor3 = Color3.new(1, 1, 1),
-	Font = Enum.Font.GothamBlack,
-	TextScaled = true,
+	TextColor3 = T.rust,
+	FontFace = F.signBold,
+	TextSize = 18,
 	ZIndex = 31,
 }, keypad)
-corner(closeButton, 6)
+corner(closeButton, 15)
+make("UIStroke", { Color = T.brassDim, Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, closeButton)
 closeButton.Activated:Connect(closeKeypad)
 
 Remotes.OpenKeypad.OnClientEvent:Connect(function(floorIndex, digits)
@@ -1899,17 +2110,23 @@ end)
 
 ---------------------------------------------------------------- escaped / run end
 
+-- a lit green EXIT sign
 local banner = text(gui, {
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.4),
-	Size = UDim2.fromScale(0.7, 0.14),
+	Position = UDim2.fromScale(0.5, 0.36),
+	Size = UDim2.fromScale(0.5, 0.11),
 	Text = "",
-	TextColor3 = C(120, 255, 140),
-	TextStrokeTransparency = 0,
-	Font = Enum.Font.GothamBlack,
+	BackgroundTransparency = 0,
+	BackgroundColor3 = T.exit,
+	TextColor3 = C(240, 255, 240),
+	FontFace = F.signBold,
 	Visible = false,
 	ZIndex = 40,
 })
+make("UISizeConstraint", { MaxSize = Vector2.new(460, 96) }, banner)
+corner(banner, 4)
+make("UIStroke", { Color = C(200, 255, 210), Thickness = 2, Transparency = 0.3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, banner)
+make("UIPadding", { PaddingTop = UDim.new(0.14, 0), PaddingBottom = UDim.new(0.14, 0), PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16) }, banner)
 
 Remotes.Escaped.OnClientEvent:Connect(function()
 	banner.Text = "YOU ESCAPED!"
@@ -1922,58 +2139,92 @@ end)
 
 -- The results screen: your result, the run's time and call-button gambles, a
 -- row per player, and PLAY AGAIN / LOBBY. It stays up until you pick one.
-local RESULTS_W, ROW, ROWS_Y = 480, 38, 146
-local GREEN, RED = C(120, 255, 140), C(255, 90, 80)
+-- It looks like a typed incident report on old paper, with a rubber stamp.
+local RESULTS_W, ROW, ROWS_Y = 480, 38, 150
+local GREEN, RED = T.inkGreen, T.inkRed
 
 local results = make("Frame", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
 	Size = UDim2.fromOffset(RESULTS_W, 300),
-	BackgroundColor3 = C(14, 12, 12),
-	BackgroundTransparency = 0.05,
 	Visible = false,
 	ZIndex = 45,
 }, gui)
-corner(results, 14)
-local resultsStroke = make("UIStroke", { Color = C(255, 80, 70), Thickness = 2 }, results)
-local resultsHead = text(results, {
+Theme.plate(results, { color = T.paper, radius = 3, strokeColor = C(120, 100, 70), strokeTransparency = 0.3 })
+text(results, {
 	Position = UDim2.fromOffset(20, 14),
-	Size = UDim2.new(1, -40, 0, 42),
-	Font = Enum.Font.GothamBlack,
+	Size = UDim2.new(1, -240, 0, 16),
+	Text = "INCIDENT REPORT",
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextColor3 = T.ink,
+	FontFace = F.type,
 	ZIndex = 46,
 })
 local resultsSub = text(results, {
-	Position = UDim2.fromOffset(20, 58),
-	Size = UDim2.new(1, -40, 0, 20),
-	Font = Enum.Font.GothamBold,
-	TextColor3 = C(170, 160, 150),
+	Position = UDim2.fromOffset(20, 32),
+	Size = UDim2.new(1, -240, 0, 16),
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextColor3 = T.ink,
+	FontFace = F.type,
 	ZIndex = 46,
 })
+make("Frame", {
+	Position = UDim2.fromOffset(20, 54),
+	Size = UDim2.new(1, -40, 0, 1),
+	BackgroundColor3 = T.ink,
+	BackgroundTransparency = 0.5,
+	BorderSizePixel = 0,
+	ZIndex = 46,
+}, results)
+-- the stamp: big, tilted, inked in green or red
+local resultsHead = text(results, {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -18, 0, 8),
+	Size = UDim2.fromOffset(190, 44),
+	Rotation = -7,
+	FontFace = F.signBold,
+	TextTransparency = 0.1,
+	ZIndex = 48,
+})
+make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, resultsHead)
+local resultsStroke = make("UIStroke", { Thickness = 3, Transparency = 0.15, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, resultsHead)
+corner(resultsHead, 4)
+local stampScale = make("UIScale", {}, resultsHead)
 
 local function statBox(x, label)
 	local box = make("Frame", {
-		Position = UDim2.new(x, x == 0 and 20 or 6, 0, 88),
-		Size = UDim2.new(0.5, -26, 0, 46),
-		BackgroundColor3 = C(30, 25, 22),
+		Position = UDim2.new(x, x == 0 and 20 or 6, 0, 66),
+		Size = UDim2.new(0.5, -26, 0, 66),
+		BackgroundTransparency = 1,
 		ZIndex = 46,
 	}, results)
-	corner(box, 8)
 	text(box, {
-		Position = UDim2.fromOffset(0, 4),
 		Size = UDim2.new(1, 0, 0, 14),
 		Text = label,
-		Font = Enum.Font.GothamBold,
-		TextColor3 = C(150, 140, 130),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		FontFace = F.sign,
+		TextColor3 = C(110, 96, 78),
 		ZIndex = 47,
 	})
+	-- typed on a ruled line
+	make("Frame", {
+		Position = UDim2.fromOffset(0, 52),
+		Size = UDim2.new(1, 0, 0, 1),
+		BackgroundColor3 = T.ink,
+		BackgroundTransparency = 0.6,
+		BorderSizePixel = 0,
+		ZIndex = 47,
+	}, box)
 	return text(box, {
-		Position = UDim2.fromOffset(6, 18),
-		Size = UDim2.new(1, -12, 0, 24),
-		Font = Enum.Font.GothamBlack,
+		Position = UDim2.fromOffset(0, 20),
+		Size = UDim2.new(1, 0, 0, 28),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		FontFace = F.type,
+		TextColor3 = T.ink,
 		ZIndex = 47,
 	})
 end
-local statTime = statBox(0, "TIME")
+local statTime = statBox(0, "TIME IN BUILDING")
 local statCalls = statBox(0.5, "CALL BUTTON")
 
 local resultsRows = make("Frame", {
@@ -1987,19 +2238,20 @@ local function resultsButton(label, x, color)
 	local b = make("TextButton", {
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.new(x, x == 0 and 20 or 6, 1, -16),
-		Size = UDim2.new(0.5, -26, 0, 48),
+		Size = UDim2.new(0.5, -26, 0, 46),
 		BackgroundColor3 = color,
 		Text = label,
-		TextColor3 = Color3.new(1, 1, 1),
-		Font = Enum.Font.GothamBlack,
+		TextColor3 = T.cream,
+		FontFace = F.signBold,
 		TextSize = 20,
 		ZIndex = 47,
 	}, results)
-	corner(b, 10)
+	corner(b, 4)
+	make("UIStroke", { Color = T.brassDim, Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
 	return b
 end
-local againButton = resultsButton("PLAY AGAIN", 0, C(40, 130, 60))
-local lobbyButton = resultsButton("LOBBY", 0.5, C(70, 60, 56))
+local againButton = resultsButton("PLAY AGAIN", 0, C(38, 82, 48))
+local lobbyButton = resultsButton("LOBBY", 0.5, C(52, 44, 36))
 
 local function clock(seconds)
 	seconds = math.max(0, math.floor(seconds or 0))
@@ -2041,17 +2293,24 @@ Remotes.RunEnd.OnClientEvent:Connect(function(data)
 		end
 	end
 	local won = me and me.escaped
-	resultsHead.Text = won and "YOU ESCAPED!" or "YOU GOT EATEN"
+	resultsHead.Text = won and "ESCAPED" or "EATEN"
 	resultsHead.TextColor3 = won and GREEN or RED
-	resultsStroke.Color = won and C(90, 220, 110) or C(255, 80, 70)
+	resultsStroke.Color = won and GREEN or RED
 	resultsSub.Text = string.format("%s   %s%s", (data.building or ""):upper(), string.rep("★", data.stars or 0), string.rep("☆", 5 - (data.stars or 0)))
+	-- thunk: the stamp comes down hard
+	stampScale.Scale = 1.8
+	resultsHead.TextTransparency = 1
+	task.delay(0.25, function()
+		resultsHead.TextTransparency = 0.1
+		TweenService:Create(stampScale, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 1 }):Play()
+	end)
 
 	statTime.Text = clock(data.time)
 	local g = data.gambles or { won = 0, lost = 0 }
 	if g.won + g.lost == 0 then
-		statCalls.Text = "<font color='#999999'>never pressed</font>"
+		statCalls.Text = string.format("<font color='%s'>never pressed</font>", Theme.Hex.inkMuted)
 	else
-		statCalls.Text = string.format("<font color='#7dff8a'>%d ride%s</font>  ·  <font color='#ff6a5a'>%d evil</font>", g.won, g.won == 1 and "" or "s", g.lost)
+		statCalls.Text = string.format("<font color='%s'>%d ride%s</font>  ·  <font color='%s'>%d evil</font>", Theme.Hex.inkGreen, g.won, g.won == 1 and "" or "s", Theme.Hex.inkRed, g.lost)
 	end
 
 	resultsRows:ClearAllChildren()
@@ -2059,14 +2318,15 @@ Remotes.RunEnd.OnClientEvent:Connect(function(data)
 		local row = make("Frame", {
 			Position = UDim2.fromOffset(0, (i - 1) * ROW),
 			Size = UDim2.new(1, 0, 0, ROW - 6),
-			BackgroundColor3 = r.userId == player.UserId and C(44, 36, 28) or C(26, 22, 20),
+			BackgroundColor3 = T.ink,
+			BackgroundTransparency = r.userId == player.UserId and 0.86 or (i % 2 == 0 and 0.94 or 1),
 			ZIndex = 46,
 		}, resultsRows)
-		corner(row, 8)
+		corner(row, 3)
 		local headImg = make("ImageLabel", {
 			Position = UDim2.fromOffset(4, 3),
 			Size = UDim2.fromOffset(26, 26),
-			BackgroundColor3 = C(40, 34, 30),
+			BackgroundColor3 = C(170, 156, 126),
 			Image = string.format("rbxthumb://type=AvatarHeadShot&id=%d&w=48&h=48", r.userId or 0),
 			ZIndex = 47,
 		}, row)
@@ -2076,17 +2336,18 @@ Remotes.RunEnd.OnClientEvent:Connect(function(data)
 			Size = UDim2.new(0.5, -40, 0, 20),
 			Text = r.name or "?",
 			TextXAlignment = Enum.TextXAlignment.Left,
-			Font = Enum.Font.GothamBold,
+			TextColor3 = T.ink,
+			FontFace = F.type,
 			ZIndex = 47,
 		})
 		local outcome
 		if r.escaped then
-			outcome = string.format("<font color='#7dff8a'>ESCAPED  %s</font>", clock(r.escapeTime))
+			outcome = string.format("<font color='%s'>ESCAPED  %s</font>", Theme.Hex.inkGreen, clock(r.escapeTime))
 		else
-			outcome = string.format("<font color='#ff6a5a'>EATEN</font> <font color='#aaaaaa'>on floor %d</font>", r.floor or 1)
+			outcome = string.format("<font color='%s'>EATEN</font> <font color='%s'>on floor %d</font>", Theme.Hex.inkRed, Theme.Hex.inkMuted, r.floor or 1)
 		end
 		if data.respawn and (r.deaths or 0) > 0 then
-			outcome ..= string.format("  <font color='#aaaaaa'>☠ %d</font>", r.deaths)
+			outcome ..= string.format("  <font color='%s'>☠ %d</font>", Theme.Hex.inkMuted, r.deaths)
 		end
 		text(row, {
 			AnchorPoint = Vector2.new(1, 0),
@@ -2094,7 +2355,7 @@ Remotes.RunEnd.OnClientEvent:Connect(function(data)
 			Size = UDim2.new(0.5, 0, 0, 18),
 			Text = outcome,
 			TextXAlignment = Enum.TextXAlignment.Right,
-			Font = Enum.Font.GothamBold,
+			FontFace = F.sign,
 			ZIndex = 47,
 		})
 	end
@@ -2117,10 +2378,10 @@ end)
 -- each teammate's avatar head on the floor they're on.
 local ROW_H, HEAD, HEAD_STEP, LABEL_W = 24, 20, 14, 18
 local STATE_RING = {
-	alive = C(230, 220, 210),
-	dead = C(255, 70, 60),
-	out = C(110, 100, 100),
-	escaped = C(90, 255, 120),
+	alive = T.cream,
+	dead = T.rust,
+	out = C(110, 100, 96),
+	escaped = T.lcd,
 }
 
 local climb = make("Frame", {
@@ -2128,19 +2389,17 @@ local climb = make("Frame", {
 	AnchorPoint = Vector2.new(1, 0.5),
 	Position = UDim2.new(1, -14, 0.5, 0),
 	Size = UDim2.fromOffset(104, 100),
-	BackgroundColor3 = C(12, 10, 10),
-	BackgroundTransparency = 0, -- bright (HDR) wall signs shine through any transparency
 	Visible = false,
 }, gui)
-corner(climb, 10)
-make("UIStroke", { Color = C(120, 30, 30), Thickness = 1.5, Transparency = 0.3 }, climb)
+-- opaque: bright (HDR) wall signs shine through any transparency
+Theme.plate(climb, { radius = 4, strokeTransparency = 0.35 })
 local climbRows = make("Frame", {
 	Position = UDim2.fromOffset(8, 6),
 	Size = UDim2.new(1, -16, 1, -12),
 	BackgroundTransparency = 1,
 }, climb)
 local shaftLine = make("Frame", {
-	BackgroundColor3 = C(70, 56, 46),
+	BackgroundColor3 = T.brassDim,
 	BorderSizePixel = 0,
 }, climbRows)
 
@@ -2164,8 +2423,8 @@ local function buildRows(floors)
 			Position = UDim2.fromOffset(0, rowY(n) + 4),
 			Size = UDim2.fromOffset(LABEL_W, ROW_H - 8),
 			Text = n > floors and "R" or tostring(n),
-			Font = Enum.Font.GothamBlack,
-			TextColor3 = n > floors and C(90, 255, 120) or C(150, 135, 120),
+			FontFace = F.signBold,
+			TextColor3 = n > floors and T.lcd or T.muted,
 		})
 	end
 	local lineX = LABEL_W + 4 + HEAD / 2
@@ -2180,7 +2439,7 @@ end
 local function makeHead(m)
 	local f = make("Frame", {
 		Size = UDim2.fromOffset(HEAD, HEAD),
-		BackgroundColor3 = C(40, 34, 30),
+		BackgroundColor3 = T.plateHi,
 	}, climbRows)
 	corner(f, HEAD)
 	local ring = make("UIStroke", { Thickness = 1.5 }, f)
@@ -2193,7 +2452,7 @@ local function makeHead(m)
 	local cross = text(f, {
 		Size = UDim2.fromScale(1, 1),
 		Text = "✖",
-		TextColor3 = C(255, 70, 60),
+		TextColor3 = T.rust,
 		Font = Enum.Font.GothamBlack,
 		Visible = false,
 		ZIndex = 3,
@@ -2252,7 +2511,7 @@ local function updateClimb(data)
 		end
 	end
 	for n, l in rowLabels do
-		l.TextColor3 = n == myFloor and AMBER or (n > climbFloors and C(90, 255, 120) or C(150, 135, 120))
+		l.TextColor3 = n == myFloor and AMBER or (n > climbFloors and T.lcd or T.muted)
 	end
 end
 Remotes.Hud.OnClientEvent:Connect(updateClimb)
@@ -2291,7 +2550,7 @@ local function applyScreenFit()
 
 	hudCompact = touch or small
 	layoutHud()
-	hudScale.Scale = math.max(0.7, fit(vp, 380, hud.Size.Y.Offset, 0.4, 0.34))
+	hudScale.Scale = math.max(0.7, fit(vp, HUD_W, hud.Size.Y.Offset, 0.4, 0.34))
 
 	-- the keypad is centred and its close button sits 36 px above it
 	keypadScale.Scale = fit(vp, 300, (215 + 36) * 2, 0.95, 0.95)
@@ -2301,8 +2560,8 @@ local function applyScreenFit()
 
 	-- the climb tracker sits top right; on portrait screens the HUD is too wide
 	-- to share the top, so the tracker drops below it
-	local hudRight = 14 + 380 * hudScale.Scale + 14
-	local hudBottom = 64 + hud.Size.Y.Offset * hudScale.Scale
+	local hudRight = HUD_X + HUD_W * hudScale.Scale + 14
+	local hudBottom = HUD_Y + hud.Size.Y.Offset * hudScale.Scale
 	climbScale.Scale = math.max(0.7, fit(vp, 104, climb.Size.Y.Offset, 0.2, 0.55))
 	local climbW = 104 * climbScale.Scale
 	local portrait = vp.Y > vp.X
@@ -2396,59 +2655,126 @@ applyZone({ zone = "lobby" })
 
 -- When you're eaten in a building with no respawns, you come back in the lobby
 -- and the camera follows a teammate who is still climbing.
+-- It looks like a security camera feed: viewfinder corners on the screen, a
+-- blinking REC dot and a monospace caption bar.
+local specView = make("Frame", {
+	Name = "SpectateView",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	Visible = false,
+	ZIndex = 29,
+}, gui)
+for _, a in { Vector2.new(0, 0), Vector2.new(1, 0), Vector2.new(0, 1), Vector2.new(1, 1) } do
+	local holder = make("Frame", {
+		AnchorPoint = a,
+		Position = UDim2.new(a.X, a.X == 0 and 24 or -24, a.Y, a.Y == 0 and 24 or -24),
+		Size = UDim2.fromOffset(40, 40),
+		BackgroundTransparency = 1,
+		ZIndex = 29,
+	}, specView)
+	make("Frame", { -- across
+		AnchorPoint = Vector2.new(a.X, a.Y),
+		Position = UDim2.fromScale(a.X, a.Y),
+		Size = UDim2.new(1, 0, 0, 2),
+		BackgroundColor3 = T.cream,
+		BackgroundTransparency = 0.35,
+		BorderSizePixel = 0,
+		ZIndex = 29,
+	}, holder)
+	make("Frame", { -- down
+		AnchorPoint = Vector2.new(a.X, a.Y),
+		Position = UDim2.fromScale(a.X, a.Y),
+		Size = UDim2.new(0, 2, 1, 0),
+		BackgroundColor3 = T.cream,
+		BackgroundTransparency = 0.35,
+		BorderSizePixel = 0,
+		ZIndex = 29,
+	}, holder)
+end
+local recDot = make("Frame", {
+	Position = UDim2.fromOffset(40, 44),
+	Size = UDim2.fromOffset(12, 12),
+	BackgroundColor3 = C(230, 40, 30),
+	ZIndex = 29,
+}, specView)
+corner(recDot, 6)
+text(specView, {
+	Position = UDim2.fromOffset(58, 40),
+	Size = UDim2.fromOffset(120, 20),
+	Text = "REC",
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextColor3 = T.cream,
+	TextTransparency = 0.2,
+	FontFace = F.monoBold,
+	ZIndex = 29,
+})
+
 local spec = make("Frame", {
 	Name = "Spectate",
 	AnchorPoint = Vector2.new(0.5, 1),
 	Position = UDim2.new(0.5, 0, 1, -24),
 	Size = UDim2.fromOffset(420, 64),
-	BackgroundColor3 = C(14, 11, 11),
-	BackgroundTransparency = 0.1,
+	BackgroundColor3 = C(6, 6, 6),
+	BackgroundTransparency = 0.3,
+	BorderSizePixel = 0,
 	Visible = false,
 	ZIndex = 30,
 }, gui)
-corner(spec, 12)
-make("UIStroke", { Color = C(255, 70, 60), Thickness = 2 }, spec)
+corner(spec, 2)
+make("UIStroke", { Color = T.cream, Thickness = 1, Transparency = 0.75, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, spec)
 local specScale = make("UIScale", {}, spec)
 
 local function specButton(label, pos, size, color)
 	local b = make("TextButton", {
 		Position = pos,
 		Size = size,
-		BackgroundColor3 = color or C(50, 40, 38),
+		BackgroundColor3 = C(6, 6, 6),
+		BackgroundTransparency = 0.4,
 		Text = label,
-		TextColor3 = Color3.new(1, 1, 1),
-		Font = Enum.Font.GothamBlack,
+		TextColor3 = color or T.cream,
+		FontFace = F.monoBold,
 		TextScaled = true,
 		ZIndex = 31,
 	}, spec)
-	corner(b, 8)
-	make("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }, b)
+	corner(b, 2)
+	make("UIStroke", { Color = color or T.cream, Thickness = 1, Transparency = 0.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+	make("UIPadding", { PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 12) }, b)
 	return b
 end
 local specPrev = specButton("◀", UDim2.fromOffset(8, 8), UDim2.fromOffset(48, 48))
 local specNext = specButton("▶", UDim2.fromOffset(276, 8), UDim2.fromOffset(48, 48))
-local specLobby = specButton("LOBBY", UDim2.fromOffset(332, 8), UDim2.fromOffset(80, 48), C(120, 40, 36))
-text(spec, {
+local specLobby = specButton("LOBBY", UDim2.fromOffset(332, 8), UDim2.fromOffset(80, 48), T.rust)
+local specCam = text(spec, {
 	Position = UDim2.fromOffset(62, 6),
-	Size = UDim2.fromOffset(208, 16),
-	Text = "SPECTATING",
-	TextColor3 = C(255, 90, 80),
-	Font = Enum.Font.GothamBlack,
+	Size = UDim2.fromOffset(208, 14),
+	Text = "CAM 01 · SPECTATING",
+	TextColor3 = T.muted,
+	FontFace = F.mono,
 	ZIndex = 31,
 })
 local specName = text(spec, {
 	Position = UDim2.fromOffset(62, 22),
-	Size = UDim2.fromOffset(208, 24),
-	Font = Enum.Font.GothamBlack,
+	Size = UDim2.fromOffset(208, 22),
+	FontFace = F.monoBold,
 	ZIndex = 31,
 })
 local specFloor = text(spec, {
 	Position = UDim2.fromOffset(62, 46),
-	Size = UDim2.fromOffset(208, 14),
-	Font = Enum.Font.GothamMedium,
-	TextColor3 = C(170, 160, 150),
+	Size = UDim2.fromOffset(208, 13),
+	FontFace = F.mono,
+	TextColor3 = T.muted,
 	ZIndex = 31,
 })
+
+-- the REC dot blinks while the feed is up
+task.spawn(function()
+	while true do
+		if specView.Visible then
+			recDot.BackgroundTransparency = recDot.BackgroundTransparency == 0 and 0.85 or 0
+		end
+		task.wait(0.6)
+	end
+end)
 
 local specActive = false -- the server has us watching a run
 local specQuit = false -- we pressed LOBBY (until the server sends a fresh run)
@@ -2467,7 +2793,7 @@ Remotes.Hud.OnClientEvent:Connect(function(data)
 		end
 	end
 	local f = specTargets[specIndex] and teamFloors[specTargets[specIndex]]
-	specFloor.Text = f and string.format("Floor %d", f) or ""
+	specFloor.Text = f and string.format("FLOOR %d", f) or ""
 end)
 
 local function ownHumanoid()
@@ -2477,16 +2803,17 @@ end
 local function watchCurrent()
 	local cam = workspace.CurrentCamera
 	if #specTargets == 0 then
-		specName.Text = "nobody left"
+		specName.Text = "NO SIGNAL"
 		specFloor.Text = ""
 		return
 	end
 	specIndex = (specIndex - 1) % #specTargets + 1
+	specCam.Text = string.format("CAM %02d · SPECTATING", specIndex)
 	local target = Players:GetPlayerByUserId(specTargets[specIndex])
 	local hum = target and target.Character and target.Character:FindFirstChildOfClass("Humanoid")
 	specName.Text = target and target.DisplayName or "..."
 	local f = teamFloors[specTargets[specIndex]]
-	specFloor.Text = f and string.format("Floor %d", f) or ""
+	specFloor.Text = f and string.format("FLOOR %d", f) or ""
 	if hum and cam then
 		cam.CameraSubject = hum
 	end
@@ -2494,6 +2821,7 @@ end
 
 local function showSpectate(on)
 	spec.Visible = on
+	specView.Visible = on
 	if on then
 		local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
 		specScale.Scale = math.min(1, vp.X * 0.92 / 420)
@@ -2630,6 +2958,16 @@ task.spawn(function()
 			end
 		end
 		task.wait(0.05)
+	end
+end)
+
+-- fetch the theme fonts now so the HUD never pops in as a fallback font
+task.spawn(function()
+	local targets = Theme.preloadTargets(gui)
+	local ContentProvider = game:GetService("ContentProvider")
+	pcall(ContentProvider.PreloadAsync, ContentProvider, targets)
+	for _, t in targets do
+		t:Destroy()
 	end
 end)
 

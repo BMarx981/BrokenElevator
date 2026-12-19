@@ -162,7 +162,7 @@ local sign = make("TextLabel", {
 	BackgroundColor3 = C(255, 210, 40),
 	Text = "OUT OF ORDER",
 	TextColor3 = C(20, 16, 10),
-	Font = Enum.Font.GothamBlack,
+	Font = Enum.Font.Oswald,
 	TextScaled = true,
 	ZIndex = 3,
 }, opening)
@@ -174,7 +174,7 @@ local status = make("TextLabel", {
 	BackgroundTransparency = 1,
 	Text = "Calling the elevator...",
 	TextColor3 = C(180, 170, 160),
-	Font = Enum.Font.GothamMedium,
+	Font = Enum.Font.SpecialElite, -- typewritten, like the HUD notes
 	TextScaled = true,
 }, stage)
 local barBack = make("Frame", {
@@ -209,7 +209,7 @@ end)
 -- fetch the fonts first so the title doesn't pop in as Arial
 task.spawn(function()
 	pcall(function()
-		ContentProvider:PreloadAsync({ title, digit })
+		ContentProvider:PreloadAsync({ title, digit, status, sign })
 	end)
 end)
 
