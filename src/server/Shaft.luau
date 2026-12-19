@@ -257,15 +257,23 @@ function Shaft.start(seg)
 				break
 			end
 			seg.warnSound:Play()
-			for player, st in run.players do
-				local root = rootOf(player)
-				if root and st.alive and Shaft.inside(seg, root, 5) then
-					run.remotes.ShaftWarning:FireClient(player, cfg.warnTime, seg.ventBoxes)
+			local t0 = os.clock()
+			-- warn everyone in the shaft, including anyone who climbs in mid-warning,
+			-- with the seconds that are left
+			local told = {}
+			local function warnInside()
+				local left = cfg.warnTime - (os.clock() - t0)
+				for player, st in run.players do
+					local root = rootOf(player)
+					if not told[player] and root and st.alive and Shaft.inside(seg, root, 5) then
+						told[player] = true
+						run.remotes.ShaftWarning:FireClient(player, left, seg.ventBoxes)
+					end
 				end
 			end
-			local t0 = os.clock()
 			local on = false
 			while os.clock() - t0 < cfg.warnTime and not run.ended do
+				warnInside()
 				on = not on
 				flashLamps(seg, on)
 				task.wait(0.25)
