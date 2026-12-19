@@ -47,7 +47,7 @@ Config.LoadingCardMinTime = 4.5 -- seconds the building loading card stays up at
 
 -- Geometry (studs). Every floor uses the same plan; see FloorGen.
 Config.FloorHeight = 14 -- floor to ceiling
-Config.LedgeStep = 10 -- vertical distance between shaft ledges (truss heights must be even)
+Config.VentStep = 10 -- shaft vents sit on multiples of this height (ventEvery * VentStep apart)
 Config.ElevatorApproachTime = 7 -- seconds of warning sound before an elevator opens
 -- How often building residents call the elevator. They leave the button alone
 -- for firstDelay seconds after players reach a floor, wait at least cooldown
@@ -59,8 +59,8 @@ Config.ScaryOpenTime = 3.5 -- seconds a normal elevator waits with doors open
 
 --[[
 	Buildings, easiest first.
-	climb       height of one shaft climb between floors (multiple of LedgeStep)
-	ventEvery   a vent on every Nth ledge (bigger = fewer vents)
+	climb       height of one shaft climb between floors (multiple of VentStep)
+	ventEvery   a pair of vents every ventEvery * VentStep studs (bigger = fewer vents)
 	carSpeed    studs/second of the elevator car racing through the shaft
 	carWait     {min, max} seconds between shaft cars
 	warnTime    seconds of warning sound before a shaft car arrives
